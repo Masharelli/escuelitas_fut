@@ -74,7 +74,7 @@ export async function connectStripe() {
   const origin = h.get("origin") ?? `http://${h.get("host")}`;
   const link = await stripe.accountLinks.create({
     account: accountId,
-    refresh_url: `${origin}/admin/cuotas#configuracion`,
+    refresh_url: `${origin}/admin/cuotas?vista=cobros#configuracion`,
     return_url: `${origin}/admin/cuotas?connected=1#configuracion`,
     type: "account_onboarding",
   });

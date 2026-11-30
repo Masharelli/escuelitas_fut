@@ -73,6 +73,10 @@
     grid-template-columns: minmax(16rem, 1.35fr) repeat(3, minmax(0, 1fr));
   }
 
+  .filterGroupWithSearch:has(> :nth-child(2):last-child) {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  }
+
   .filterSearch {
     grid-column: auto;
   }
