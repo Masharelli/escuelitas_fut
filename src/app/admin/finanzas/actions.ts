@@ -5,7 +5,7 @@ import { recordActivity } from "@/lib/activity";
 import { revalidatePath } from "next/cache";
 import { and, eq, isNull } from "drizzle-orm";
 
-import { requireRole, ADMIN_ROLES } from "@/lib/tenant";
+import { requireInstitutionRole, ADMIN_ROLES } from "@/lib/tenant";
 import { charges } from "@/db/schema";
 import { db } from "@/db";
 import { cancelPendingCharge, markManualChargePaid, undoManualChargePayment } from "@/lib/billing";
@@ -22,7 +22,7 @@ function revalidateCharges(back: string) {
 }
 
 export async function undoManualPayment(formData: FormData) {
-  const { membership, session } = await requireRole(ADMIN_ROLES);
+  const { membership, session } = await requireInstitutionRole(ADMIN_ROLES);
   return recordActivity(membership, session.user.name, "Deshacer registro de pago", formData, async () => {
     const id = String(formData.get("id") ?? "");
     if (id) await undoManualChargePayment(membership.schoolId, id);
@@ -33,7 +33,7 @@ export async function undoManualPayment(formData: FormData) {
 
 /** Marca un cargo como pagado (p. ej. recibido en efectivo). */
 export async function markChargePaid(formData: FormData) {
-  const { membership, session } = await requireRole(ADMIN_ROLES);
+  const { membership, session } = await requireInstitutionRole(ADMIN_ROLES);
   return recordActivity(membership, session.user.name, "Registrar pago de alumno", formData, async () => {
   const id = String(formData.get("id") ?? "");
   const back = safeNext(formData.get("back"));
@@ -44,7 +44,7 @@ export async function markChargePaid(formData: FormData) {
 
 /** Cancela un cargo. */
 export async function cancelCharge(formData: FormData) {
-  const { membership, session } = await requireRole(["owner"]);
+  const { membership, session } = await requireInstitutionRole(["owner"]);
   return recordActivity(membership, session.user.name, "Cancelar cargo de alumno", formData, async () => {
   const id = String(formData.get("id") ?? "");
   const back = safeNext(formData.get("back"));
@@ -55,7 +55,7 @@ export async function cancelCharge(formData: FormData) {
 
 /** Regresa un cargo cancelado a pendiente. */
 export async function markChargePending(formData: FormData) {
-  const { membership, session } = await requireRole(["owner"]);
+  const { membership, session } = await requireInstitutionRole(["owner"]);
   return recordActivity(membership, session.user.name, "Reabrir cargo de alumno", formData, async () => {
   const id = String(formData.get("id") ?? "");
   const back = safeNext(formData.get("back"));

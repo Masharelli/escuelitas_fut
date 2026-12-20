@@ -5,7 +5,7 @@ import { recordActivity } from "@/lib/activity";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { requireRole, ADMIN_ROLES } from "@/lib/tenant";
+import { requireInstitutionRole, ADMIN_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 import { pesosToCents } from "@/lib/billing";
 
@@ -32,7 +32,7 @@ export async function createExpense(
   _prev: FormState,
   formData: FormData
 ): Promise<FormState> {
-  const { membership, session } = await requireRole(ADMIN_ROLES);
+  const { membership, session } = await requireInstitutionRole(ADMIN_ROLES);
   return recordActivity(membership, session.user.name, "Registrar egreso", formData, async () => {
 
   const parsed = schema.safeParse({
@@ -77,7 +77,7 @@ export async function createExpense(
 }
 
 export async function deleteExpense(formData: FormData) {
-  const { membership, session } = await requireRole(["owner"]);
+  const { membership, session } = await requireInstitutionRole(["owner"]);
   return recordActivity(membership, session.user.name, "Eliminar egreso", formData, async () => {
   const id = String(formData.get("id") ?? "");
   if (id) await tenantDb(membership.schoolId).expenses.deleteById(id);

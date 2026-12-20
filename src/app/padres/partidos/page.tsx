@@ -1,5 +1,5 @@
-import { getActiveMembership } from "@/lib/tenant";
 import {
+  getGuardianMembership,
   getMyChildrenMatches,
   getMyChildrenTournaments,
 } from "@/lib/guardians";
@@ -16,7 +16,7 @@ import {
 import { PageHeader, EmptyState } from "@/components/ui";
 
 export default async function PadresPartidosPage() {
-  const { session } = await getActiveMembership();
+  const { session } = await getGuardianMembership();
   const [matches, tournaments, callups] = await Promise.all([
     getMyChildrenMatches(session.user.id),
     getMyChildrenTournaments(session.user.id),

@@ -1,170 +1,117 @@
 import Link from "next/link";
-import { asc, desc } from "drizzle-orm";
+import { redirect } from "next/navigation";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 
-import { requireRole, ADMIN_ROLES } from "@/lib/tenant";
-import { tenantDb } from "@/lib/tenant-db";
+import { FilterBar } from "@/components/filter-bar";
+import { PortalIcon } from "@/components/portal/portal-icon";
+import { EmptyState, PageHeader } from "@/components/ui";
 import {
   matches as matchesTable,
   teams as teamsTable,
   tournaments as tournamentsTable,
 } from "@/db/schema";
-import {
-  formatKickoff,
-  scoreLabel,
-  resultOf,
-  MATCH_STATUS_LABELS,
-  type MatchStatus,
-} from "@/lib/competition";
-import { PageHeader, Card } from "@/components/ui";
-import { FilterBar } from "@/components/filter-bar";
-import { CreateMatchForm } from "./forms";
+import { MATCH_STATUS_LABELS, type MatchStatus } from "@/lib/competition";
+import { ADMIN_ROLES, requireInstitutionRole } from "@/lib/tenant";
+import { tenantDb } from "@/lib/tenant-db";
+import { ScheduleMatchDialog } from "./forms";
+import { MatchList } from "./match-list";
+
+const views = ["proximos", "resultados"] as const;
+type MatchView = (typeof views)[number];
+
+const viewOptions: Record<MatchView, { label: string; statuses: MatchStatus[] }> = {
+  proximos: { label: "Próximos", statuses: ["scheduled", "postponed"] },
+  resultados: { label: "Resultados", statuses: ["played", "canceled"] },
+};
+
+type Filters = { equipo?: string; torneo?: string; estado?: string };
+
+function agendaHref(view: MatchView, { equipo, torneo, estado }: Filters) {
+  const params = new URLSearchParams();
+  if (view === "resultados") params.set("vista", view);
+  if (equipo) params.set("equipo", equipo);
+  if (torneo) params.set("torneo", torneo);
+  if (estado && viewOptions[view].statuses.some((status) => status === estado)) params.set("estado", estado);
+  return params.size ? `/admin/partidos?${params}` : "/admin/partidos";
+}
 
 export default async function AdminPartidosPage({
   searchParams,
 }: {
-  searchParams: Promise<{ equipo?: string; torneo?: string; estado?: string }>;
+  searchParams: Promise<Filters & { vista?: string }>;
 }) {
-  const { equipo, torneo, estado } = await searchParams;
-  const { membership } = await requireRole(ADMIN_ROLES);
-  const tdb = tenantDb(membership.schoolId);
+  const [{ membership }, filters] = await Promise.all([requireInstitutionRole(ADMIN_ROLES), searchParams]);
+  const { equipo, torneo, estado, vista } = filters;
+  const resultStatus = viewOptions.resultados.statuses.some((status) => status === estado);
+  const view = vista === "resultados" || (vista !== "proximos" && resultStatus) ? "resultados" : "proximos";
+  const { statuses } = viewOptions[view];
+  const selectedStatus = statuses.find((status) => status === estado);
 
-  const [allMatches, teams, tournaments] = await Promise.all([
+  // Los enlaces anteriores con un estado final siguen abriendo Resultados.
+  if ((view === "resultados" && vista !== "resultados") || (estado && !selectedStatus)) {
+    redirect(agendaHref(view, filters));
+  }
+
+  const tdb = tenantDb(membership.schoolId);
+  const [matches, teams, tournaments] = await Promise.all([
     tdb.matches.findMany({
-      with: { team: true },
-      orderBy: [desc(matchesTable.kickoffAt)],
+      where: and(
+        inArray(matchesTable.status, selectedStatus ? [selectedStatus] : statuses),
+        equipo ? eq(matchesTable.teamId, equipo) : undefined,
+        torneo ? eq(matchesTable.tournamentId, torneo) : undefined,
+      ),
+      with: { team: { columns: { name: true } } },
+      orderBy: [view === "proximos" ? asc(matchesTable.kickoffAt) : desc(matchesTable.kickoffAt)],
     }),
-    tdb.teams.findMany({ orderBy: [asc(teamsTable.name)] }),
-    tdb.tournaments.findMany({ orderBy: [asc(tournamentsTable.name)] }),
+    tdb.teams.findMany({ columns: { id: true, name: true }, orderBy: [asc(teamsTable.name)] }),
+    tdb.tournaments.findMany({ columns: { id: true, name: true }, orderBy: [asc(tournamentsTable.name)] }),
   ]);
 
-  const matches = allMatches.filter((m) => {
-    if (equipo && m.teamId !== equipo) return false;
-    if (torneo && m.tournamentId !== torneo) return false;
-    if (estado && m.status !== estado) return false;
-    return true;
-  });
-
-  const upcoming = matches
-    .filter((m) => m.status === "scheduled" || m.status === "postponed")
-    .sort((a, b) => a.kickoffAt.getTime() - b.kickoffAt.getTime());
-  const finished = matches.filter(
-    (m) => m.status === "played" || m.status === "canceled"
-  );
-
-  const teamOptions = teams.map((t) => ({ value: t.id, label: t.name }));
-  const tournamentOptions = tournaments.map((t) => ({
-    value: t.id,
-    label: t.name,
-  }));
-  const statusOptions = (
-    Object.keys(MATCH_STATUS_LABELS) as MatchStatus[]
-  ).map((s) => ({ value: s, label: MATCH_STATUS_LABELS[s] }));
+  const teamOptions = teams.map(({ id, name }) => ({ value: id, label: name }));
+  const tournamentOptions = tournaments.map(({ id, name }) => ({ value: id, label: name }));
+  const statusOptions = statuses.map((status) => ({ value: status, label: MATCH_STATUS_LABELS[status] }));
+  const hasFilters = Boolean(equipo || torneo || selectedStatus);
 
   return (
-    <div className="mx-auto w-full max-w-5xl">
+    <div className="@container mx-auto w-full max-w-6xl">
       <PageHeader
-        eyebrow="Partidos"
-        title="Partidos"
+        title={<span className="sm:text-5xl">Partidos</span>}
         subtitle="Agenda los partidos de tus equipos y captura los resultados."
+        action={<ScheduleMatchDialog teams={teamOptions} tournaments={tournamentOptions} />}
       />
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_21rem]">
-        <div className="order-2 min-w-0 xl:order-1">
-          <FilterBar
-            selects={[
-              { key: "equipo", label: "Filtrar por equipo", allLabel: "Todos los equipos", icon: "teams", options: teamOptions },
-              { key: "torneo", label: "Filtrar por torneo", allLabel: "Todos los torneos", icon: "trophy", options: tournamentOptions },
-              { key: "estado", label: "Filtrar por estado", allLabel: "Todos los estados", icon: "attendance", options: statusOptions },
-            ]}
-          />
-          <h2 className="font-display text-lg font-bold">Próximos</h2>
-          {upcoming.length === 0 ? (
-            <p className="mt-3 rounded-2xl border border-dashed border-ink/15 bg-white/60 p-6 text-center text-sm text-ink-soft">
-              No hay partidos programados. Agenda uno aquí al lado.
-            </p>
-          ) : (
-            <ul className="mt-3 space-y-2">
-              {upcoming.map((m) => (
-                <MatchRow key={m.id} match={m} />
-              ))}
-            </ul>
-          )}
+      <nav aria-label="Vistas de partidos" className="mb-5 flex border-b border-outline-variant sm:mb-6">
+        {views.map((item) => (
+          <Link
+            key={item}
+            href={agendaHref(item, filters)}
+            scroll={false}
+            aria-current={item === view ? "page" : undefined}
+            className="inline-flex min-h-11 min-w-0 items-center justify-center rounded-t-xl border border-b-0 border-outline-variant bg-surface px-5 py-2.5 text-sm font-semibold text-ink-soft hover:bg-chalk-deep focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-pitch aria-[current=page]:border-primary-container aria-[current=page]:bg-primary-container aria-[current=page]:text-on-primary-container sm:min-w-36 sm:text-base"
+          >
+            {viewOptions[item].label}
+          </Link>
+        ))}
+      </nav>
 
-          <h2 className="mt-8 font-display text-lg font-bold">Resultados</h2>
-          {finished.length === 0 ? (
-            <p className="mt-3 rounded-2xl border border-dashed border-ink/15 bg-white/60 p-6 text-center text-sm text-ink-soft">
-              Aún no hay partidos jugados.
-            </p>
-          ) : (
-            <ul className="mt-3 space-y-2">
-              {finished.map((m) => (
-                <MatchRow key={m.id} match={m} />
-              ))}
-            </ul>
-          )}
-        </div>
+      <FilterBar
+        separated
+        selects={[
+          { key: "equipo", label: "Filtrar por equipo", allLabel: "Todos los equipos", icon: "teams", options: teamOptions },
+          { key: "torneo", label: "Filtrar por torneo", allLabel: "Todos los torneos", icon: "trophy", options: tournamentOptions },
+          { key: "estado", label: "Filtrar por estado", allLabel: "Todos los estados", icon: "attendance", options: statusOptions },
+        ]}
+      />
 
-        <div className="order-1 min-w-0 xl:order-2">
-          <Card>
-            <p className="mb-3 text-sm font-semibold text-ink">Nuevo partido</p>
-            <CreateMatchForm teams={teamOptions} tournaments={tournamentOptions} />
-          </Card>
-        </div>
-      </div>
+      {matches.length ? (
+        <MatchList matches={matches} />
+      ) : (
+        <EmptyState
+          icon={<PortalIcon icon={view === "proximos" ? "calendar" : "matches"} />}
+          title={hasFilters ? "No hay partidos con estos filtros" : view === "proximos" ? "No hay partidos programados" : "Aún no hay resultados"}
+          description={!hasFilters && view === "proximos" ? "Usa Agendar partido para añadir un encuentro." : undefined}
+        />
+      )}
     </div>
-  );
-}
-
-type Row = {
-  id: string;
-  opponentName: string;
-  isHome: boolean;
-  kickoffAt: Date;
-  location: string | null;
-  status: string;
-  ourScore: number | null;
-  opponentScore: number | null;
-  team: { name: string };
-};
-
-function MatchRow({ match: m }: { match: Row }) {
-  const result = resultOf(m.ourScore, m.opponentScore);
-  const resultTone =
-    result === "win"
-      ? "text-pitch"
-      : result === "loss"
-        ? "text-red-600"
-        : "text-ink";
-
-  return (
-    <li>
-      <Link
-        href={`/admin/partidos/${m.id}`}
-        className="flex items-center justify-between gap-3 rounded-xl border border-ink/10 bg-white/80 px-4 py-3 shadow-sm transition hover:border-pitch/30 hover:shadow"
-      >
-        <div className="min-w-0">
-          <p className="truncate font-semibold text-ink">
-            {m.team.name}{" "}
-            <span className="text-ink-soft">{m.isHome ? "vs" : "@"}</span>{" "}
-            {m.opponentName}
-          </p>
-          <p className="truncate text-xs text-ink-soft">
-            {formatKickoff(m.kickoffAt)}
-            {m.location ? ` · ${m.location}` : ""}
-          </p>
-        </div>
-        <div className="shrink-0 text-right">
-          {m.status === "played" ? (
-            <span className={`font-display text-lg font-bold ${resultTone}`}>
-              {scoreLabel(m.ourScore, m.opponentScore)}
-            </span>
-          ) : (
-            <span className="rounded-full bg-chalk-deep px-2.5 py-0.5 text-xs font-medium text-ink-soft">
-              {MATCH_STATUS_LABELS[m.status as MatchStatus]}
-            </span>
-          )}
-        </div>
-      </Link>
-    </li>
   );
 }

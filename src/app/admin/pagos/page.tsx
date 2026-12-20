@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { and, asc, desc, eq, gte, isNull, lt, or } from "drizzle-orm";
 
 import { charges as chargesTable, categories as categoriesTable, students as studentsTable } from "@/db/schema";
-import { requireRole, ADMIN_ROLES } from "@/lib/tenant";
+import { requireInstitutionRole, ADMIN_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 import {
   formatMoney,
@@ -54,7 +54,7 @@ export default async function AdminPagosPage({
 }) {
   const [{ connected, mes, estado, tipo, alumno }, { membership }] = await Promise.all([
     searchParams,
-    requireRole(ADMIN_ROLES),
+    requireInstitutionRole(ADMIN_ROLES),
   ]);
   if (membership.role !== "owner") return <OperationalPayments schoolId={membership.schoolId} studentId={alumno} />;
   if (connected) redirect("/admin/cuotas?connected=1#configuracion");

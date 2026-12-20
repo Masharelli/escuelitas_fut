@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, asc, eq } from "drizzle-orm";
 
-import { requireRole, ADMIN_ROLES } from "@/lib/tenant";
+import { requireInstitutionRole, ADMIN_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 import {
   students as studentsTable,
@@ -20,7 +20,7 @@ export default async function SessionDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const { membership } = await requireRole(ADMIN_ROLES);
+  const { membership } = await requireInstitutionRole(ADMIN_ROLES);
   const tdb = tenantDb(membership.schoolId);
 
   const session = await tdb.sessions.findFirst({

@@ -1,49 +1,33 @@
-import { redirect } from "next/navigation";
+export const TRIAL_DAYS = 7;
 
-export type SchoolPlan = "basic" | "pro" | "premium";
-
-export const PLAN_LABELS: Record<SchoolPlan, string> = {
-  basic: "Básico",
-  pro: "Profesional",
-  premium: "Premium",
+type Institution = {
+  trialExpiresAt: Date | null;
+  institutionSubscriptionStatus: string | null;
 };
 
-const PLAN_RANK: Record<SchoolPlan, number> = {
-  basic: 0,
-  pro: 1,
-  premium: 2,
-};
-
-/** Módulos por nivel mínimo de plan (Fase H). */
-export type Feature =
-  | "stats" // estadísticas deportivas
-  | "reports" // reportes financieros / export
-  | "expenses" // contabilidad operativa (gastos)
-  | "exec_dashboard" // dashboard ejecutivo (utilidad, punto de equilibrio)
-  | "branding"; // logo/colores propios en el portal público
-
-export const FEATURE_MIN_PLAN: Record<Feature, SchoolPlan> = {
-  stats: "pro",
-  reports: "pro",
-  expenses: "premium",
-  exec_dashboard: "premium",
-  branding: "premium",
-};
-
-/** ¿El plan habilita la funcionalidad? */
-export function hasFeature(
-  plan: SchoolPlan | string | null | undefined,
-  feature: Feature
-): boolean {
-  const p = (plan ?? "basic") as SchoolPlan;
-  return PLAN_RANK[p] >= PLAN_RANK[FEATURE_MIN_PLAN[feature]];
+export function institutionAccess(school: Institution, now = new Date()) {
+  const { institutionSubscriptionStatus: status, trialExpiresAt } = school;
+  if (status === "not_started") return "pending";
+  if (status === "active") return "active";
+  if (status === "trialing" || (!status && trialExpiresAt)) {
+    return trialExpiresAt && trialExpiresAt > now ? "trial" : "inactive";
+  }
+  return status ? "inactive" : "existing";
 }
 
-/** Exige la funcionalidad o redirige (para guardar páginas). */
-export function requireFeature(
-  plan: SchoolPlan | string | null | undefined,
-  feature: Feature,
-  fallback = "/admin"
-): void {
-  if (!hasFeature(plan, feature)) redirect(fallback);
+export function hasInstitutionAccess(school: Institution) {
+  const access = institutionAccess(school);
+  return access !== "inactive" && access !== "pending";
+}
+
+export function canStartInstitutionCheckout(status: string | null) {
+  return status === null || status === "not_started" || status === "canceled" || status === "incomplete_expired";
+}
+
+export function institutionDate(date: Date) {
+  return new Intl.DateTimeFormat("es-MX", {
+    timeZone: "America/Mexico_City",
+    dateStyle: "long",
+    timeStyle: "short",
+  }).format(date);
 }

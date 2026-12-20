@@ -10,7 +10,7 @@ import { z } from "zod";
 
 import { db } from "@/db";
 import { students, schools, studentDiscounts } from "@/db/schema";
-import { requireRole, ADMIN_ROLES } from "@/lib/tenant";
+import { requireInstitutionRole, ADMIN_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 import { getStripe } from "@/lib/stripe";
 import {
@@ -43,7 +43,7 @@ async function refreshScholarships(schoolId: string, studentId?: string) {
  * Stripe; al terminar, Stripe regresa a la configuración de cuotas.
  */
 export async function connectStripe() {
-  const { membership, session } = await requireRole(["owner"]);
+  const { membership, session } = await requireInstitutionRole(["owner"]);
   return recordActivity(membership, session.user.name, "Configurar pagos en línea", new FormData(), async () => {
   const school = await db.query.schools.findFirst({
     where: eq(schools.id, membership.schoolId),
@@ -97,7 +97,7 @@ export async function createPlan(
   _prev: FormState,
   formData: FormData
 ): Promise<FormState> {
-  const { membership, session } = await requireRole(["owner"]);
+  const { membership, session } = await requireInstitutionRole(["owner"]);
   return recordActivity(membership, session.user.name, "Guardar precio autorizado", formData, async () => {
   const parsed = planSchema.safeParse({
     name: formData.get("name"),
@@ -150,7 +150,7 @@ export async function createPlan(
 }
 
 export async function setPaymentSchedule(_prev: FormState, formData: FormData): Promise<FormState> {
-  const { membership, session } = await requireRole(ADMIN_ROLES);
+  const { membership, session } = await requireInstitutionRole(ADMIN_ROLES);
   if (membership.role !== "owner") redirect("/admin/pagos");
   return recordActivity(membership, session.user.name, "Configurar calendario de cuotas", formData, async () => {
     const generationDay = Number(formData.get("generationDay"));
@@ -173,7 +173,7 @@ export async function setPaymentSchedule(_prev: FormState, formData: FormData): 
 }
 
 export async function deletePlan(formData: FormData) {
-  const { membership, session } = await requireRole(["owner"]);
+  const { membership, session } = await requireInstitutionRole(["owner"]);
   return recordActivity(membership, session.user.name, "Eliminar plan de cobro", formData, async () => {
   const id = String(formData.get("id") ?? "");
   if (id) {
@@ -187,7 +187,7 @@ export async function generateCharges(
   _prev: FormState,
   formData: FormData
 ): Promise<FormState> {
-  const { membership, session } = await requireRole(["owner"]);
+  const { membership, session } = await requireInstitutionRole(["owner"]);
   return recordActivity(membership, session.user.name, "Generar cuotas mensuales", formData, async () => {
   const period = String(formData.get("period") ?? "");
   if (!isBillingPeriod(period)) {
@@ -215,7 +215,7 @@ export async function createOneOffCharge(
   _prev: FormState,
   formData: FormData
 ): Promise<FormState> {
-  const { membership, session } = await requireRole(["owner"]);
+  const { membership, session } = await requireInstitutionRole(["owner"]);
   return recordActivity(membership, session.user.name, "Crear cargo autorizado", formData, async () => {
   const parsed = oneOffSchema.safeParse({
     kind: formData.get("kind"),
@@ -290,7 +290,7 @@ export async function createDiscount(
   _prev: FormState,
   formData: FormData
 ): Promise<FormState> {
-  const { membership, session } = await requireRole(["owner"]);
+  const { membership, session } = await requireInstitutionRole(["owner"]);
   return recordActivity(membership, session.user.name, "Guardar beca o promoción", formData, async () => {
   const parsed = discountSchema.safeParse({
     name: formData.get("name"),
@@ -331,7 +331,7 @@ export async function createDiscount(
 }
 
 export async function deleteDiscount(formData: FormData) {
-  const { membership, session } = await requireRole(["owner"]);
+  const { membership, session } = await requireInstitutionRole(["owner"]);
   return recordActivity(membership, session.user.name, "Eliminar beca o promoción", formData, async () => {
   const id = String(formData.get("id") ?? "");
   if (id) {
@@ -343,7 +343,7 @@ export async function deleteDiscount(formData: FormData) {
 
 /** Asigna una beca/promoción a uno o varios alumnos. */
 export async function assignDiscount(formData: FormData) {
-  const { membership, session } = await requireRole(["owner"]);
+  const { membership, session } = await requireInstitutionRole(["owner"]);
   return recordActivity(membership, session.user.name, "Otorgar beca o promoción", formData, async () => {
   const discountId = String(formData.get("discountId") ?? "");
   const studentIds = formData.getAll("studentIds").map(String).filter(Boolean);
@@ -366,7 +366,7 @@ export async function assignDiscount(formData: FormData) {
 }
 
 export async function unassignDiscount(formData: FormData) {
-  const { membership, session } = await requireRole(["owner"]);
+  const { membership, session } = await requireInstitutionRole(["owner"]);
   return recordActivity(membership, session.user.name, "Retirar beca o promoción", formData, async () => {
   const id = String(formData.get("id") ?? "");
   if (id) {
@@ -379,7 +379,7 @@ export async function unassignDiscount(formData: FormData) {
 }
 
 export async function markChargePaid(formData: FormData) {
-  const { membership, session } = await requireRole(ADMIN_ROLES);
+  const { membership, session } = await requireInstitutionRole(ADMIN_ROLES);
   return recordActivity(membership, session.user.name, "Registrar pago de alumno", formData, async () => {
   const id = String(formData.get("id") ?? "");
   if (id) await markManualChargePaid(membership.schoolId, id);
@@ -388,7 +388,7 @@ export async function markChargePaid(formData: FormData) {
 }
 
 export async function cancelCharge(formData: FormData) {
-  const { membership, session } = await requireRole(["owner"]);
+  const { membership, session } = await requireInstitutionRole(["owner"]);
   return recordActivity(membership, session.user.name, "Cancelar cargo de alumno", formData, async () => {
   const id = String(formData.get("id") ?? "");
   if (id) await cancelPendingCharge(membership.schoolId, id);

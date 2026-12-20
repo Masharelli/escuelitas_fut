@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { requireRole, STAFF_ROLES } from "@/lib/tenant";
+import { requireInstitutionRole, STAFF_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 import { assertTeamAccess } from "@/lib/coach";
 import { guardiansOfTeam, notifyUsers } from "@/lib/notifications";
@@ -29,7 +29,18 @@ export async function createMatch(
   _prev: FormState,
   formData: FormData
 ): Promise<FormState> {
-  const { membership, session } = await requireRole(STAFF_ROLES);
+  return scheduleMatch(formData, false);
+}
+
+export async function createMatchInAgenda(
+  _prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  return scheduleMatch(formData, true);
+}
+
+async function scheduleMatch(formData: FormData, modal: boolean): Promise<FormState> {
+  const { membership, session } = await requireInstitutionRole(STAFF_ROLES);
   return recordActivity(membership, session.user.name, "Crear partido", formData, async () => {
   const parsed = createSchema.safeParse({
     teamId: formData.get("teamId"),
@@ -75,11 +86,9 @@ export async function createMatch(
 
   revalidatePath("/admin/partidos");
   revalidatePath(`/coach/equipos/${team.id}`);
-  redirect(
-    membership.role === "coach"
-      ? `/coach/equipos/${team.id}`
-      : "/admin/partidos"
-  );
+  if (membership.role === "coach") redirect(`/coach/equipos/${team.id}`);
+  if (!modal) redirect("/admin/partidos");
+  return { ok: true };
   });
 }
 
@@ -92,7 +101,7 @@ export async function saveResult(
   _prev: FormState,
   formData: FormData
 ): Promise<FormState> {
-  const { membership, session } = await requireRole(STAFF_ROLES);
+  const { membership, session } = await requireInstitutionRole(STAFF_ROLES);
   return recordActivity(membership, session.user.name, "Guardar resultado de partido", formData, async () => {
   const matchId = String(formData.get("matchId") ?? "");
   const ourScore = Number(formData.get("ourScore"));
@@ -174,7 +183,7 @@ export async function saveResult(
 }
 
 export async function setMatchStatus(formData: FormData) {
-  const { membership, session } = await requireRole(STAFF_ROLES);
+  const { membership, session } = await requireInstitutionRole(STAFF_ROLES);
   return recordActivity(membership, session.user.name, "Cambiar estado de partido", formData, async () => {
   const matchId = String(formData.get("matchId") ?? "");
   const status = String(formData.get("status") ?? "");
@@ -194,7 +203,7 @@ export async function setMatchStatus(formData: FormData) {
 }
 
 export async function deleteMatch(formData: FormData) {
-  const { membership, session } = await requireRole(STAFF_ROLES);
+  const { membership, session } = await requireInstitutionRole(STAFF_ROLES);
   return recordActivity(membership, session.user.name, "Eliminar partido", formData, async () => {
   const matchId = String(formData.get("matchId") ?? "");
   if (!matchId) redirect("/admin/partidos");
@@ -221,7 +230,7 @@ export async function deleteMatch(formData: FormData) {
  * el partido en vivo. `scorekeeperUserId` vacío lo quita.
  */
 export async function designateScorekeeper(formData: FormData) {
-  const { membership, session } = await requireRole(STAFF_ROLES);
+  const { membership, session } = await requireInstitutionRole(STAFF_ROLES);
   return recordActivity(membership, session.user.name, "Designar estadístico del partido", formData, async () => {
   const matchId = String(formData.get("matchId") ?? "");
   const userId = String(formData.get("scorekeeperUserId") ?? "").trim();

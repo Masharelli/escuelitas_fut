@@ -1,6 +1,7 @@
 import { desc } from "drizzle-orm";
 
 import { requireRole, OWNER_ROLES } from "@/lib/tenant";
+import { hasInstitutionAccess } from "@/lib/plan";
 import { tenantDb } from "@/lib/tenant-db";
 import { charges as chargesTable } from "@/db/schema";
 import {
@@ -24,6 +25,9 @@ function isoDate(d: Date | null): string {
 
 export async function GET(req: Request) {
   const { membership } = await requireRole(OWNER_ROLES);
+  if (!hasInstitutionAccess(membership.school)) {
+    return new Response("Activa la suscripción institucional para exportar.", { status: 403 });
+  }
   const tdb = tenantDb(membership.schoolId);
 
   const url = new URL(req.url);

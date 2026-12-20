@@ -1,11 +1,10 @@
-import { getActiveMembership } from "@/lib/tenant";
-import { getMyChildrenSessions } from "@/lib/guardians";
+import { getGuardianMembership, getMyChildrenSessions } from "@/lib/guardians";
 import { formatKickoff } from "@/lib/competition";
 import { SESSION_KIND_LABELS, type SessionKind } from "@/lib/attendance";
 import { PageHeader, EmptyState } from "@/components/ui";
 
 export default async function PadresEntrenamientosPage() {
-  const { session } = await getActiveMembership();
+  const { session } = await getGuardianMembership();
   const sessions = await getMyChildrenSessions(session.user.id);
 
   const now = new Date().getTime();

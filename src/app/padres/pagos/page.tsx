@@ -1,5 +1,4 @@
-import { getActiveMembership } from "@/lib/tenant";
-import { getMyChildren, getMyChildrenAutopay } from "@/lib/guardians";
+import { getGuardianMembership, getMyChildren, getMyChildrenAutopay } from "@/lib/guardians";
 import {
   getMyChildrenCharges,
   formatMoney,
@@ -23,7 +22,7 @@ export default async function PadresPagosPage({
   }>;
 }) {
   const { confirm, nopay, autopay: autopaySession, s } = await searchParams;
-  const { session } = await getActiveMembership();
+  const { session } = await getGuardianMembership();
 
   // Al volver del pago, confirma la sesión y marca el cargo (sin depender del webhook).
   let justPaid = false;

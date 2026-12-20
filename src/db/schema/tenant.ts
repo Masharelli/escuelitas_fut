@@ -42,14 +42,7 @@ export const sportEnum = pgEnum("sport", [
   "basquetbol",
 ]);
 
-/**
- * Plan contratado por la escuela (Fase H). Habilita módulos por niveles:
- *  - basic  : alumnos, pagos, asistencias, comunicación
- *  - pro    : + estadísticas, reportes
- *  - premium: + gastos / contabilidad operativa, dashboard ejecutivo, branding
- * Default "premium" para no ocultar nada en escuelas ya existentes; el alta de
- * nuevas escuelas podrá fijarlo en "basic" cuando se conecte la facturación.
- */
+/** Niveles históricos, conservados para resolver el acceso de escuelas existentes. */
 export const schoolPlan = pgEnum("school_plan", ["basic", "pro", "premium"]);
 
 /** Una organización = un tenant. Todo dato de dominio se aísla por `schoolId`. */
@@ -86,6 +79,12 @@ export const schools = pgTable("schools", {
   stripeDetailsSubmitted: boolean("stripe_details_submitted")
     .notNull()
     .default(false),
+  // Vencimiento de la prueba y datos de facturación de la institución en Stripe.
+  trialExpiresAt: timestamp("trial_expires_at"),
+  institutionCustomerId: text("institution_customer_id").unique(),
+  institutionSubscriptionId: text("institution_subscription_id").unique(),
+  institutionSubscriptionStatus: text("institution_subscription_status"),
+  institutionCheckoutId: text("institution_checkout_id"),
   createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 }, (t) => [
   check("schools_payment_generation_day_check", sql`${t.paymentGenerationDay} between 1 and 28`),

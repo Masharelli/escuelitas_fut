@@ -1,0 +1,1 @@
+ALTER TABLE "schools" ADD COLUMN "trial_expires_at" timestamp;

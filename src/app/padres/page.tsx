@@ -1,13 +1,12 @@
 import Link from "next/link";
 
-import { getActiveMembership } from "@/lib/tenant";
-import { getMyChildren } from "@/lib/guardians";
+import { getGuardianMembership, getMyChildren } from "@/lib/guardians";
 import { EmptyState } from "@/components/ui";
 import { PortalIcon } from "@/components/portal/portal-icon";
 import { ChildrenGrid } from "./children-grid";
 
 export default async function PadresHomePage() {
-  const { session } = await getActiveMembership();
+  const { session } = await getGuardianMembership();
   const firstName = session.user.name?.trim().split(/\s+/)[0];
   const children = await getMyChildren(session.user.id);
 

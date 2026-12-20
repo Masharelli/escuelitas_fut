@@ -2,20 +2,37 @@ import Link from "next/link";
 import { and, count, eq, gte } from "drizzle-orm";
 
 import { PortalIcon, type NavIcon } from "@/components/portal/portal-icon";
-import { AddButtonLabel, PrimaryLink } from "@/components/ui";
+import { AddButtonLabel, PageHeader, PrimaryLink } from "@/components/ui";
 import { db } from "@/db";
 import { leagueTeams, matches, seasons, students, teams } from "@/db/schema";
 import { requireRole, ADMIN_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
+import { institutionAccess, institutionDate } from "@/lib/plan";
 
 type DashboardLink = { icon: NavIcon; label: string; href: string };
 
 export default async function AdminHomePage() {
   const { membership, session } = await requireRole(ADMIN_ROLES);
-  const tdb = tenantDb(membership.schoolId);
   const firstName = session.user.name?.trim().split(/\s+/)[0];
   const title = firstName ? `Hola, ${firstName}` : "Inicio";
+  const access = institutionAccess(membership.school);
+  const banner = access === "active" || access === "existing" ? null : (
+    <SubscriptionBanner
+      expiresAt={access === "trial" ? membership.school.trialExpiresAt : null}
+      pending={access === "pending"}
+      isOwner={membership.role === "owner"}
+    />
+  );
+  if (access === "pending" || access === "inactive") {
+    return (
+      <div className="mx-auto w-full max-w-6xl">
+        <PageHeader title={title} eyebrow={membership.school.name} />
+        {banner}
+      </div>
+    );
+  }
 
+  const tdb = tenantDb(membership.schoolId);
   if (membership.school.kind === "league") {
     const [[leagueTeamCount], [seasonCount]] = await Promise.all([
       db.select({ value: count() }).from(leagueTeams).where(tdb.leagueTeams.scope()),
@@ -27,6 +44,7 @@ export default async function AdminHomePage() {
         title={title}
         schoolName={membership.school.name}
         action={{ href: "/admin/liga/temporadas", label: "Ver temporadas" }}
+        banner={banner}
         stats={[
           { icon: "teams", label: "Equipos", href: "/admin/liga/equipos", value: leagueTeamCount.value },
           { icon: "trophy", label: "Temporadas", href: "/admin/liga/temporadas", value: seasonCount.value },
@@ -49,6 +67,7 @@ export default async function AdminHomePage() {
       title={title}
       schoolName={membership.school.name}
       action={{ href: "/admin/alumnos/nuevo", label: "Registrar alumno", add: true }}
+      banner={banner}
       stats={[
         { icon: "students", label: "Alumnos", href: "/admin/alumnos", value: studentCount.value },
         { icon: "teams", label: "Equipos", href: "/admin/equipos", value: teamCount.value },
@@ -67,12 +86,14 @@ function Dashboard({
   title,
   schoolName,
   action,
+  banner,
   stats,
   shortcuts,
 }: {
   title: string;
   schoolName: string;
   action: { href: string; label: string; add?: boolean };
+  banner?: React.ReactNode;
   stats: (DashboardLink & { value: number })[];
   shortcuts?: DashboardLink[];
 }) {
@@ -93,6 +114,8 @@ function Dashboard({
           </div>
         </div>
       </header>
+
+      {banner}
 
       <section aria-labelledby="school-summary" className="mt-7">
         <h2 id="school-summary" className="mb-3 font-display text-xl font-bold">Resumen</h2>
@@ -130,6 +153,23 @@ function Dashboard({
           </ul>
         </section>
       )}
+    </div>
+  );
+}
+
+function SubscriptionBanner({ expiresAt, pending, isOwner }: { expiresAt: Date | null; pending: boolean; isOwner: boolean }) {
+  return (
+    <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-amber-400/60 bg-amber-50 px-4 py-3 text-sm">
+      <span className="font-semibold">
+        {expiresAt ? (
+          <>Prueba institucional hasta el <time dateTime={expiresAt.toISOString()}>{institutionDate(expiresAt)}</time></>
+        ) : pending ? "El propietario puede iniciar la prueba institucional." : "La suscripción institucional está inactiva."}
+      </span>
+      {isOwner ? (
+        <Link href={pending ? "/onboarding/pago" : "/admin/suscripcion"} className="ml-auto font-medium underline">
+          {pending ? "Agregar tarjeta" : "Ver suscripción"}
+        </Link>
+      ) : null}
     </div>
   );
 }

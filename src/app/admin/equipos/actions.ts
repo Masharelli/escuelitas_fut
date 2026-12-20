@@ -7,7 +7,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { categories } from "@/db/schema";
-import { requireRole, ADMIN_ROLES } from "@/lib/tenant";
+import { requireInstitutionRole, ADMIN_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 import {
   createStaffInvitation,
@@ -28,7 +28,7 @@ export async function createCategory(
   _prev: FormState,
   formData: FormData
 ): Promise<FormState> {
-  const { membership, session } = await requireRole(ADMIN_ROLES);
+  const { membership, session } = await requireInstitutionRole(ADMIN_ROLES);
   return recordActivity(membership, session.user.name, "Crear categoría", formData, async () => {
   const parsed = categorySchema.safeParse({
     name: formData.get("name"),
@@ -67,7 +67,7 @@ export async function createTeam(
   _prev: FormState,
   formData: FormData
 ): Promise<FormState> {
-  const { membership, session } = await requireRole(ADMIN_ROLES);
+  const { membership, session } = await requireInstitutionRole(ADMIN_ROLES);
   return recordActivity(membership, session.user.name, "Crear equipo", formData, async () => {
   const parsed = teamSchema.safeParse({
     name: formData.get("name"),
@@ -99,7 +99,7 @@ export async function createTeam(
 }
 
 export async function deleteCategory(formData: FormData) {
-  const { membership, session } = await requireRole(ADMIN_ROLES);
+  const { membership, session } = await requireInstitutionRole(ADMIN_ROLES);
   return recordActivity(membership, session.user.name, "Eliminar categoría", formData, async () => {
   const id = String(formData.get("id") ?? "");
   if (id) {
@@ -110,7 +110,7 @@ export async function deleteCategory(formData: FormData) {
 }
 
 export async function deleteTeam(formData: FormData) {
-  const { membership, session } = await requireRole(ADMIN_ROLES);
+  const { membership, session } = await requireInstitutionRole(ADMIN_ROLES);
   return recordActivity(membership, session.user.name, "Eliminar equipo", formData, async () => {
   const id = String(formData.get("id") ?? "");
   if (id) {
@@ -125,7 +125,7 @@ export async function inviteCoach(
   _prev: FormState,
   formData: FormData
 ): Promise<FormState> {
-  const { membership, session } = await requireRole(["owner"]);
+  const { membership, session } = await requireInstitutionRole(["owner"]);
   return recordActivity(membership, session.user.name, "Invitar profesor", formData, async () => {
   const teamId = String(formData.get("teamId") ?? "");
   const email = z.email().safeParse(String(formData.get("email") ?? "").trim().toLowerCase());
@@ -145,7 +145,7 @@ export async function inviteCoach(
 
 /** Revoca una invitación de entrenador pendiente. */
 export async function revokeCoachInvitation(formData: FormData) {
-  const { membership, session } = await requireRole(["owner"]);
+  const { membership, session } = await requireInstitutionRole(["owner"]);
   return recordActivity(membership, session.user.name, "Revocar invitación de profesor", formData, async () => {
   const id = String(formData.get("id") ?? "");
   const teamId = String(formData.get("teamId") ?? "");
@@ -156,7 +156,7 @@ export async function revokeCoachInvitation(formData: FormData) {
 
 /** Quita a un entrenador de un equipo. */
 export async function unassignCoach(formData: FormData) {
-  const { membership, session } = await requireRole(["owner"]);
+  const { membership, session } = await requireInstitutionRole(["owner"]);
   return recordActivity(membership, session.user.name, "Retirar profesor del equipo", formData, async () => {
   const id = String(formData.get("id") ?? "");
   const teamId = String(formData.get("teamId") ?? "");

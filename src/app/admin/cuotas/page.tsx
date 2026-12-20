@@ -8,7 +8,7 @@ import { categories as categoriesTable, plans as plansTable } from "@/db/schema"
 import { currentPeriod, formatMoney, KIND_LABELS } from "@/lib/billing";
 import { isBillingPeriod } from "@/lib/billing-rules";
 import { refreshConnectStatus } from "@/lib/stripe";
-import { ADMIN_ROLES, requireRole } from "@/lib/tenant";
+import { ADMIN_ROLES, requireInstitutionRole } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 import { connectStripe, deletePlan } from "../pagos/actions";
 import { BillingScheduleForm, CreatePlanForm, GenerateChargesForm } from "../pagos/forms";
@@ -25,7 +25,7 @@ export default async function CuotasPage({ searchParams }: {
   searchParams: Promise<{ connected?: string; mes?: string; vista?: string }>;
 }) {
   const [{ membership }, { connected, mes, vista }] = await Promise.all([
-    requireRole(ADMIN_ROLES),
+    requireInstitutionRole(ADMIN_ROLES),
     searchParams,
   ]);
   if (membership.role !== "owner") redirect("/admin/pagos");

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect, notFound } from "next/navigation";
 import { asc, eq } from "drizzle-orm";
 
-import { requireRole, ADMIN_ROLES } from "@/lib/tenant";
+import { requireInstitutionRole, ADMIN_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 import {
   leagueMatches as leagueMatchesTable,
@@ -19,7 +19,7 @@ export default async function MatchDetailPage({
   params: Promise<{ seasonId: string; matchId: string }>;
 }) {
   const { seasonId, matchId } = await params;
-  const { membership } = await requireRole(ADMIN_ROLES);
+  const { membership } = await requireInstitutionRole(ADMIN_ROLES);
   if (membership.school.kind !== "league") redirect("/admin");
   const tdb = tenantDb(membership.schoolId);
   const cfg = sportConfig(membership.school.sport as Sport);

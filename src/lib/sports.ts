@@ -117,11 +117,6 @@ export function sportConfig(sport: Sport): SportConfig {
   return SPORT_CONFIG[sport] ?? SPORT_CONFIG.futbol;
 }
 
-/** Opciones para un <select> de deporte. */
-export const SPORT_OPTIONS: { value: Sport; label: string }[] = SPORTS.map(
-  (s) => ({ value: s, label: `${SPORT_CONFIG[s].emoji} ${SPORT_CONFIG[s].label}` })
-);
-
 export function isSport(value: unknown): value is Sport {
   return typeof value === "string" && (SPORTS as string[]).includes(value);
 }

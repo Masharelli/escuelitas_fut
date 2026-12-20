@@ -3,7 +3,7 @@ import { asc, count, isNotNull } from "drizzle-orm";
 
 import { db } from "@/db";
 import { categories as categoriesTable, teams as teamsTable, students as studentsTable } from "@/db/schema";
-import { requireRole, ADMIN_ROLES } from "@/lib/tenant";
+import { requireInstitutionRole, ADMIN_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 import { PortalIcon } from "@/components/portal/portal-icon";
 import { Card, EmptyState, PageHeader } from "@/components/ui";
@@ -15,7 +15,7 @@ const UNASSIGNED = "sin-categoria";
 export default async function EquiposPage({ searchParams }: {
   searchParams: Promise<{ categoria?: string | string[] }>;
 }) {
-  const [{ membership }, { categoria }] = await Promise.all([requireRole(ADMIN_ROLES), searchParams]);
+  const [{ membership }, { categoria }] = await Promise.all([requireInstitutionRole(ADMIN_ROLES), searchParams]);
   const tdb = tenantDb(membership.schoolId);
 
   const [categories, teams, counts] = await Promise.all([

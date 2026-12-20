@@ -1,4 +1,4 @@
-import { requireRole, ADMIN_ROLES } from "@/lib/tenant";
+import { requireInstitutionRole, ADMIN_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 import { PageHeader } from "@/components/ui";
 import { StudentForm } from "../student-form";
@@ -15,7 +15,7 @@ export default async function NuevoAlumnoPage({
   searchParams: Promise<{ team?: string }>;
 }) {
   const { team } = await searchParams;
-  const { membership } = await requireRole(ADMIN_ROLES);
+  const { membership } = await requireInstitutionRole(ADMIN_ROLES);
   const { categories, teams } = await getFormOptions(membership.schoolId);
   const scholarships = membership.role === "owner"
     ? await tenantDb(membership.schoolId).discounts.findMany({

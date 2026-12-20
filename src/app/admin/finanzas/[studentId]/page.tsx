@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { desc, eq } from "drizzle-orm";
 
-import { requireRole, OWNER_ROLES } from "@/lib/tenant";
+import { requireInstitutionRole, OWNER_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 import { charges as chargesTable } from "@/db/schema";
 import {
@@ -23,7 +23,7 @@ export default async function EstadoCuentaPage({
   params: Promise<{ studentId: string }>;
 }) {
   const { studentId } = await params;
-  const { membership } = await requireRole(OWNER_ROLES);
+  const { membership } = await requireInstitutionRole(OWNER_ROLES);
   const tdb = tenantDb(membership.schoolId);
 
   const student = await tdb.students.findById(studentId);
@@ -44,13 +44,13 @@ export default async function EstadoCuentaPage({
   return (
     <div className="mx-auto w-full max-w-3xl">
       <Link
-        href="/admin/finanzas"
+        href="/admin/finanzas?vista=estados"
         className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-ink-soft transition hover:text-ink"
       >
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <path d="M19 12H5M11 18l-6-6 6-6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
-        Finanzas
+        Estados de cuenta
       </Link>
 
       <PageHeader

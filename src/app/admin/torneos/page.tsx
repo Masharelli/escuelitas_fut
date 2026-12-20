@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { asc, desc } from "drizzle-orm";
 
-import { requireRole, ADMIN_ROLES } from "@/lib/tenant";
+import { requireInstitutionRole, ADMIN_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 import {
   tournaments as tournamentsTable,
@@ -12,7 +12,7 @@ import { PageHeader, Card } from "@/components/ui";
 import { CreateTournamentForm } from "./forms";
 
 export default async function AdminTorneosPage() {
-  const { membership } = await requireRole(ADMIN_ROLES);
+  const { membership } = await requireInstitutionRole(ADMIN_ROLES);
   const tdb = tenantDb(membership.schoolId);
 
   const [tournaments, categories] = await Promise.all([
@@ -28,8 +28,7 @@ export default async function AdminTorneosPage() {
   return (
     <div className="mx-auto w-full max-w-5xl">
       <PageHeader
-        eyebrow="Torneos"
-        title="Torneos y ligas"
+        title="Torneos"
         subtitle="Agrupa partidos en un torneo y lleva su tabla de posiciones."
       />
 

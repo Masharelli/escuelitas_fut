@@ -10,6 +10,7 @@ import {
 } from "./actions";
 import { TextField, SelectField } from "@/components/form/fields";
 import { SubmitButton } from "@/components/submit-button";
+import { TOURNAMENT_FORMAT_LABELS } from "@/lib/competition";
 
 type Option = { value: string; label: string };
 
@@ -23,7 +24,7 @@ function ErrorMsg({ state }: { state: FormState }) {
 }
 
 const FORMATS: Option[] = [
-  { value: "league", label: "Liga (tabla por puntos)" },
+  { value: "league", label: TOURNAMENT_FORMAT_LABELS.league },
   { value: "cup", label: "Copa / eliminatoria" },
   { value: "friendly", label: "Amistosos" },
 ];
@@ -43,7 +44,7 @@ export function CreateTournamentForm({ categories }: { categories: Option[] }) {
 
   return (
     <form ref={ref} action={action} className="space-y-3">
-      <TextField label="Nombre del torneo" name="name" placeholder="Ej. Liga Municipal Otoño 2026" />
+      <TextField label="Nombre del torneo" name="name" placeholder="Ej. Torneo Municipal de Otoño" />
       <SelectField label="Formato" name="format" options={FORMATS} required />
       <SelectField
         label="Categoría (opcional)"
@@ -101,7 +102,7 @@ export function AddStandingForm({ tournamentId }: { tournamentId: string }) {
   );
 }
 
-/** Sube la foto de la tabla oficial publicada por la liga. */
+/** Sube la foto de la tabla oficial publicada por el organizador. */
 export function ResultsImageForm({ tournamentId }: { tournamentId: string }) {
   const [state, action] = useActionState<FormState, FormData>(
     uploadResultsImage,

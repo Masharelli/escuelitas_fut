@@ -1,36 +1,22 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { eq } from "drizzle-orm";
+import { cookies } from "next/headers";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "@/db";
-import { schools, memberships } from "@/db/schema";
-import { requireAuth } from "@/lib/tenant";
+import { schools, memberships, users } from "@/db/schema";
+import { ACTIVE_SCHOOL_COOKIE, requireAuth } from "@/lib/tenant";
 import { slugify } from "@/lib/slug";
-import { SPORTS } from "@/lib/sports";
 
 export type ActionState = { error?: string } | undefined;
 
 const schoolSchema = z.object({
-  name: z.string().min(2, "Escribe el nombre"),
-  kind: z.enum(["academy", "league"]).default("academy"),
-  sport: z.enum(SPORTS as [string, ...string[]]).default("futbol"),
+  name: z.string().trim().min(2, "Escribe el nombre"),
+  kind: z.literal("academy", { error: "El registro es para escuelas de fútbol." }).default("academy"),
+  sport: z.literal("futbol", { error: "El registro es para escuelas de fútbol." }).default("futbol"),
 });
-
-/** Genera un slug único agregando un sufijo numérico si ya existe. */
-async function uniqueSlug(base: string): Promise<string> {
-  const root = slugify(base) || "escuela";
-  let candidate = root;
-  let n = 1;
-  while (
-    await db.query.schools.findFirst({ where: eq(schools.slug, candidate) })
-  ) {
-    n += 1;
-    candidate = `${root}-${n}`;
-  }
-  return candidate;
-}
 
 export async function createSchool(
   _prev: ActionState,
@@ -47,23 +33,38 @@ export async function createSchool(
     return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
   }
 
-  const slug = await uniqueSlug(parsed.data.name);
+  const { name, kind, sport } = parsed.data;
+  const schoolId = await db.transaction(async (tx) => {
+    await tx.select({ id: users.id }).from(users).where(eq(users.id, session.user.id)).for("update");
+    const [pending] = await tx.select({ id: schools.id }).from(schools)
+      .innerJoin(memberships, eq(memberships.schoolId, schools.id))
+      .where(and(
+        eq(memberships.userId, session.user.id),
+        eq(memberships.role, "owner"),
+        eq(schools.name, name),
+        eq(schools.kind, kind),
+        eq(schools.sport, sport),
+        eq(schools.institutionSubscriptionStatus, "not_started"),
+      )).limit(1);
+    if (pending) return pending.id;
 
-  const [school] = await db
-    .insert(schools)
-    .values({
-      name: parsed.data.name,
-      slug,
-      kind: parsed.data.kind,
-      sport: parsed.data.sport as (typeof SPORTS)[number],
-    })
-    .returning();
-
-  await db.insert(memberships).values({
-    userId: session.user.id,
-    schoolId: school.id,
-    role: "owner",
+    const root = slugify(name) || "escuela";
+    for (let suffix = 1; ; suffix += 1) {
+      const slug = suffix === 1 ? root : `${root}-${suffix}`;
+      const [school] = await tx.insert(schools).values({
+        name,
+        slug,
+        kind,
+        sport,
+        plan: "basic",
+        institutionSubscriptionStatus: "not_started",
+      }).onConflictDoNothing({ target: schools.slug }).returning({ id: schools.id });
+      if (!school) continue;
+      await tx.insert(memberships).values({ userId: session.user.id, schoolId: school.id, role: "owner" });
+      return school.id;
+    }
   });
-
-  redirect("/admin");
+  const store = await cookies();
+  store.set(ACTIVE_SCHOOL_COOKIE, schoolId, { path: "/", httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production" });
+  redirect("/onboarding/pago");
 }

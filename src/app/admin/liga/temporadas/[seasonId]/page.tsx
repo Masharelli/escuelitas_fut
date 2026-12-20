@@ -3,7 +3,7 @@ import { redirect, notFound } from "next/navigation";
 import { headers } from "next/headers";
 import { asc, eq } from "drizzle-orm";
 
-import { requireRole, ADMIN_ROLES } from "@/lib/tenant";
+import { requireInstitutionRole, ADMIN_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 import {
   seasons as seasonsTable,
@@ -46,7 +46,7 @@ export default async function SeasonDetailPage({
 }) {
   const { seasonId } = await params;
   const { connected } = await searchParams;
-  const { membership } = await requireRole(ADMIN_ROLES);
+  const { membership } = await requireInstitutionRole(ADMIN_ROLES);
   if (membership.school.kind !== "league") redirect("/admin");
   const tdb = tenantDb(membership.schoolId);
   const isOwner = membership.role === "owner";

@@ -21,6 +21,7 @@ registerHooks({
     if (context.parentURL?.endsWith("/src/proxy.ts") && specifier === "./auth.config") return { url: "security:proxy-config", shortCircuit: true };
     if (specifier === "@/db") return { url: "security:db", shortCircuit: true };
     if (specifier === "stripe" && context.parentURL?.endsWith("/src/lib/stripe.ts")) return { url: "security:stripe", shortCircuit: true };
+    if (specifier === "@/lib/institution-billing" && context.parentURL?.endsWith("/src/app/onboarding/pago/actions.ts")) return { url: "security:institution-billing", shortCircuit: true };
     if (specifier === "@/auth") return { url: "security:auth", shortCircuit: true };
     if (specifier === "next/headers") return { url: "security:headers", shortCircuit: true };
     if (specifier === "next/cache") return { url: "security:cache", shortCircuit: true };
@@ -41,8 +42,13 @@ registerHooks({
       source: "export default class Stripe { paymentIntents = { create: (...args) => globalThis.securityStripePayment(...args) }; }",
       shortCircuit: true,
     };
+    if (url === "security:institution-billing") return {
+      format: "module",
+      source: "export const prepareInstitutionCheckout = (...args) => globalThis.securityInstitutionCheckout(...args);",
+      shortCircuit: true,
+    };
     if (url === "security:auth") return { format: "module", source: "export const auth = async () => globalThis.securitySession;", shortCircuit: true };
-    if (url === "security:headers") return { format: "module", source: "export const cookies = async () => ({ get: () => ({value: globalThis.securitySchool}) }); export const headers = async () => new Headers({host: 'localhost:3000'});", shortCircuit: true };
+    if (url === "security:headers") return { format: "module", source: "export const cookies = async () => ({ get: () => ({value: globalThis.securitySchool}), set: (_name, value) => { globalThis.securitySchool = value; } }); export const headers = async () => new Headers({host: 'localhost:3000'});", shortCircuit: true };
     if (url === "security:cache") return { format: "module", source: "export const revalidatePath = () => {};", shortCircuit: true };
     if (url.startsWith(pathToFileURL(root).href) && url.endsWith(".ts")) {
       const loaded = nextLoad(url, context);
@@ -72,6 +78,14 @@ try {
   await database.transaction(async (tx) => {
     if (!(await tx.execute("select to_regclass('public.activity_log') as existing"))[0].existing) {
       await tx.execute(readFileSync("drizzle/0024_roles_activity.sql", "utf8"));
+    }
+    const schoolColumns = await tx.execute("select attname from pg_attribute where attrelid = 'public.schools'::regclass and not attisdropped");
+    const columns = new Set(schoolColumns.map(({ attname }) => attname));
+    for (const [column, migration] of [
+      ["trial_expires_at", "0028_youthful_triton.sql"],
+      ["institution_customer_id", "0029_institution_subscription.sql"],
+    ]) {
+      if (!columns.has(column)) await tx.execute(readFileSync(`drizzle/${migration}`, "utf8"));
     }
     globalThis.securityDb = tx;
     const { claimStudentsByEmail, getMyChildren, getMyChild } = await import("@/lib/guardians");
@@ -215,7 +229,7 @@ try {
     const finance = await import("@/app/admin/finanzas/actions");
     const schoolActions = await import("@/app/admin/escuela/actions");
     const usersActions = await import("@/app/admin/usuarios/actions");
-    const { requireRole, ADMIN_ROLES, OWNER_ROLES } = await import("@/lib/tenant");
+    const { requireRole, requireInstitutionRole, ADMIN_ROLES, OWNER_ROLES } = await import("@/lib/tenant");
     const notices = await import("@/app/coach/equipos/[teamId]/notice-actions");
     const { pesosToCents } = await import("@/lib/billing");
     assert.equal(pesosToCents("500.50"), 50050);
@@ -233,6 +247,23 @@ try {
       assert.equal((await tx.query.activityLog.findMany({ where: eq(schema.activityLog.schoolId, school.id) })).length, beforeLogs);
     }
     actor(owner);
+    // El panel se habilita al comenzar la prueba y se bloquea cuando vence.
+    await tx.update(schema.schools).set({ institutionSubscriptionStatus: "not_started" }).where(eq(schema.schools.id, school.id));
+    await assert.rejects(requireInstitutionRole(OWNER_ROLES), (error) => error?.digest?.includes("/admin/suscripcion"));
+    actor(admin);
+    await assert.rejects(requireInstitutionRole(ADMIN_ROLES), (error) => error?.digest?.startsWith("NEXT_REDIRECT;"));
+    actor(owner);
+    await tx.update(schema.schools).set({
+      institutionSubscriptionStatus: "trialing",
+      trialExpiresAt: new Date(Date.now() + 60_000),
+    }).where(eq(schema.schools.id, school.id));
+    assert.equal((await requireInstitutionRole(OWNER_ROLES)).membership.schoolId, school.id);
+    await tx.update(schema.schools).set({ trialExpiresAt: new Date(Date.now() - 60_000) }).where(eq(schema.schools.id, school.id));
+    await assert.rejects(requireInstitutionRole(OWNER_ROLES), (error) => error?.digest?.includes("/admin/suscripcion"));
+    await tx.update(schema.schools).set({ institutionSubscriptionStatus: "active" }).where(eq(schema.schools.id, school.id));
+    assert.equal((await requireInstitutionRole(OWNER_ROLES)).membership.schoolId, school.id);
+    await tx.update(schema.schools).set({ institutionSubscriptionStatus: null, trialExpiresAt: null }).where(eq(schema.schools.id, school.id));
+
     // Usuarios: ambos roles usan invitaciones; el entrenador exige un equipo propio.
     const [newCoach, newAdmin] = await tx.insert(schema.users).values([
       { email: `${id()}@example.invalid` }, { email: `${id()}@example.invalid` },
@@ -478,6 +509,43 @@ try {
     const manual = await payments.generateCharges(undefined, form({ period: billingDate().slice(0, 7) }));
     assert.equal(manual.ok, true);
     assert.equal(stripeAttempts.length, 2);
+
+    const { createSchool } = await import("@/app/onboarding/actions");
+    const { initializeInstitutionCheckout } = await import("@/app/onboarding/pago/actions");
+    const { getGuardianMembership } = await import("@/lib/guardians");
+    const [newOwner] = await tx.insert(schema.users).values({ email: `${id()}@example.invalid` }).returning();
+    actor(newOwner);
+    await assert.rejects(getGuardianMembership(), (error) => error?.digest?.includes("/acceso-familias"));
+
+    const schoolForm = form({ name: `Alta institucional ${id()}` });
+    const checkouts = [];
+    const clientSecret = "cs_test_institution_secret_mock";
+    globalThis.securityInstitutionCheckout = async (schoolId, email) => {
+      const [created] = await tx.select().from(schema.schools).where(eq(schema.schools.id, schoolId));
+      assert.equal(email, newOwner.email);
+      assert.equal(created.kind, "academy");
+      assert.equal(created.sport, "futbol");
+      assert.equal(created.institutionSubscriptionStatus, "not_started");
+      assert.equal(created.trialExpiresAt, null);
+      assert.equal(globalThis.securitySchool, schoolId);
+      checkouts.push(schoolId);
+      return { type: "embedded", clientSecret };
+    };
+    for (const fields of [{ kind: "league" }, { sport: "beisbol" }]) {
+      const rejected = await createSchool(undefined, form({ name: "Alta fuera de catálogo", ...fields }));
+      assert.match(rejected.error, /escuelas de fútbol/);
+    }
+    assert.equal((await tx.query.memberships.findMany({ where: eq(schema.memberships.userId, newOwner.id) })).length, 0);
+    assert.equal(checkouts.length, 0);
+    await assert.rejects(createSchool(undefined, schoolForm), (error) => error?.digest?.includes("/onboarding/pago"));
+    const createdSchoolId = globalThis.securitySchool;
+    await assert.rejects(createSchool(undefined, schoolForm), (error) => error?.digest?.includes("/onboarding/pago"));
+    assert.equal(globalThis.securitySchool, createdSchoolId);
+    assert.equal(checkouts.length, 0);
+    assert.deepEqual(await initializeInstitutionCheckout(school.id), { type: "error" });
+    assert.equal(checkouts.length, 0);
+    assert.deepEqual(await initializeInstitutionCheckout(createdSchoolId), { type: "embedded", clientSecret });
+    assert.deepEqual(checkouts, [createdSchoolId]);
     throw rollback;
   });
 } catch (error) {
@@ -488,6 +556,7 @@ try {
   delete globalThis.securitySession;
   delete globalThis.securitySchool;
   delete globalThis.securityStripePayment;
+  delete globalThis.securityInstitutionCheckout;
   if (previousStripeKey === undefined) delete process.env.STRIPE_SECRET_KEY;
   else process.env.STRIPE_SECRET_KEY = previousStripeKey;
   await client.end();

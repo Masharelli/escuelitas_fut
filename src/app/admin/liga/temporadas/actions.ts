@@ -9,7 +9,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "@/db";
-import { requireRole, ADMIN_ROLES } from "@/lib/tenant";
+import { requireInstitutionRole, ADMIN_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 import { seasonTeams, leagueMatches, leagueCharges, schools } from "@/db/schema";
 import { generateRoundRobin } from "@/lib/league";
@@ -37,7 +37,7 @@ export async function createSeason(
   _prev: FormState,
   formData: FormData
 ): Promise<FormState> {
-  const { membership, session } = await requireRole(ADMIN_ROLES);
+  const { membership, session } = await requireInstitutionRole(ADMIN_ROLES);
   return recordActivity(membership, session.user.name, "Crear temporada", formData, async () => {
   const parsed = seasonSchema.safeParse({
     name: formData.get("name"),
@@ -62,7 +62,7 @@ export async function createSeason(
 }
 
 export async function deleteSeason(formData: FormData) {
-  const { membership, session } = await requireRole(["owner"]);
+  const { membership, session } = await requireInstitutionRole(["owner"]);
   return recordActivity(membership, session.user.name, "Eliminar temporada", formData, async () => {
   const id = String(formData.get("id") ?? "");
   if (id) {
@@ -73,7 +73,7 @@ export async function deleteSeason(formData: FormData) {
 }
 
 export async function setSeasonStatus(formData: FormData) {
-  const { membership, session } = await requireRole(ADMIN_ROLES);
+  const { membership, session } = await requireInstitutionRole(ADMIN_ROLES);
   return recordActivity(membership, session.user.name, "Cambiar estado de temporada", formData, async () => {
   const id = String(formData.get("id") ?? "");
   const status = String(formData.get("status") ?? "");
@@ -88,7 +88,7 @@ export async function setSeasonStatus(formData: FormData) {
 
 /** Inscribe un equipo a una temporada (idempotente: ignora si ya está). */
 export async function registerTeam(formData: FormData) {
-  const { membership, session } = await requireRole(ADMIN_ROLES);
+  const { membership, session } = await requireInstitutionRole(ADMIN_ROLES);
   return recordActivity(membership, session.user.name, "Inscribir equipo en temporada", formData, async () => {
   const seasonId = String(formData.get("seasonId") ?? "");
   const teamId = String(formData.get("teamId") ?? "");
@@ -115,7 +115,7 @@ export async function registerTeam(formData: FormData) {
 }
 
 export async function unregisterTeam(formData: FormData) {
-  const { membership, session } = await requireRole(ADMIN_ROLES);
+  const { membership, session } = await requireInstitutionRole(ADMIN_ROLES);
   return recordActivity(membership, session.user.name, "Retirar equipo de temporada", formData, async () => {
   const id = String(formData.get("id") ?? "");
   const seasonId = String(formData.get("seasonId") ?? "");
@@ -132,7 +132,7 @@ export async function unregisterTeam(formData: FormData) {
  * borrarlo) ni si hay menos de 2 equipos.
  */
 export async function generateSchedule(formData: FormData) {
-  const { membership, session } = await requireRole(ADMIN_ROLES);
+  const { membership, session } = await requireInstitutionRole(ADMIN_ROLES);
   return recordActivity(membership, session.user.name, "Generar calendario", formData, async () => {
   const seasonId = String(formData.get("seasonId") ?? "");
   if (!seasonId) return;
@@ -168,7 +168,7 @@ export async function generateSchedule(formData: FormData) {
 }
 
 export async function clearSchedule(formData: FormData) {
-  const { membership, session } = await requireRole(ADMIN_ROLES);
+  const { membership, session } = await requireInstitutionRole(ADMIN_ROLES);
   return recordActivity(membership, session.user.name, "Borrar calendario", formData, async () => {
   const seasonId = String(formData.get("seasonId") ?? "");
   if (seasonId) {
@@ -184,7 +184,7 @@ export async function clearSchedule(formData: FormData) {
 
 /** Define la cuota de inscripción por equipo de la temporada (vacío = sin cuota). */
 export async function setRegistrationFee(formData: FormData) {
-  const { membership, session } = await requireRole(["owner"]);
+  const { membership, session } = await requireInstitutionRole(["owner"]);
   return recordActivity(membership, session.user.name, "Definir precio de torneo", formData, async () => {
   const seasonId = String(formData.get("seasonId") ?? "");
   if (!seasonId) return;
@@ -199,7 +199,7 @@ export async function setRegistrationFee(formData: FormData) {
 
 /** Genera los cargos de inscripción de los equipos inscritos (idempotente). */
 export async function generateRegistration(formData: FormData) {
-  const { membership, session } = await requireRole(["owner"]);
+  const { membership, session } = await requireInstitutionRole(["owner"]);
   return recordActivity(membership, session.user.name, "Generar cargos de torneo", formData, async () => {
   const seasonId = String(formData.get("seasonId") ?? "");
   if (!seasonId) return;
@@ -209,7 +209,7 @@ export async function generateRegistration(formData: FormData) {
 }
 
 export async function markRegistrationPaid(formData: FormData) {
-  const { membership, session } = await requireRole(ADMIN_ROLES);
+  const { membership, session } = await requireInstitutionRole(ADMIN_ROLES);
   return recordActivity(membership, session.user.name, "Registrar pago de torneo", formData, async () => {
   const id = String(formData.get("id") ?? "");
   const seasonId = String(formData.get("seasonId") ?? "");
@@ -224,7 +224,7 @@ export async function markRegistrationPaid(formData: FormData) {
 }
 
 export async function cancelRegistrationCharge(formData: FormData) {
-  const { membership, session } = await requireRole(["owner"]);
+  const { membership, session } = await requireInstitutionRole(["owner"]);
   return recordActivity(membership, session.user.name, "Cancelar cargo de torneo", formData, async () => {
   const id = String(formData.get("id") ?? "");
   const seasonId = String(formData.get("seasonId") ?? "");
@@ -242,7 +242,7 @@ export async function cancelRegistrationCharge(formData: FormData) {
  * temporada. Igual que en la academia, la liga cobra a su propia cuenta.
  */
 export async function connectLeagueStripe(formData: FormData) {
-  const { membership, session } = await requireRole(["owner"]);
+  const { membership, session } = await requireInstitutionRole(["owner"]);
   return recordActivity(membership, session.user.name, "Configurar pagos de liga", formData, async () => {
   const seasonId = String(formData.get("seasonId") ?? "");
   const school = await db.query.schools.findFirst({
@@ -289,7 +289,7 @@ export async function connectLeagueStripe(formData: FormData) {
  * listas separadas por coma; los valores como stat_<playerId>_<clave>.
  */
 export async function saveMatchStats(formData: FormData) {
-  const { membership, session } = await requireRole(ADMIN_ROLES);
+  const { membership, session } = await requireInstitutionRole(ADMIN_ROLES);
   return recordActivity(membership, session.user.name, "Guardar estadísticas de liga", formData, async () => {
   const matchId = String(formData.get("matchId") ?? "");
   const seasonId = String(formData.get("seasonId") ?? "");
@@ -348,7 +348,7 @@ export async function saveMatchStats(formData: FormData) {
 
 /** Guarda el marcador de un partido de liga y lo marca como jugado. */
 export async function saveLeagueResult(formData: FormData) {
-  const { membership, session } = await requireRole(ADMIN_ROLES);
+  const { membership, session } = await requireInstitutionRole(ADMIN_ROLES);
   return recordActivity(membership, session.user.name, "Guardar resultado de liga", formData, async () => {
   const matchId = String(formData.get("matchId") ?? "");
   const seasonId = String(formData.get("seasonId") ?? "");

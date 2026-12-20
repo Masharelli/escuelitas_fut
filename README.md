@@ -203,6 +203,32 @@ Si la escuela usa Stripe Connect, el webhook de cuentas conectadas recibe
 `checkout.session.completed`, `checkout.session.async_payment_succeeded` y
 `payment_intent.succeeded` para confirmar pagos en línea.
 
+### Suscripción institucional
+
+Al registrar una escuela de fútbol, el propietario ve las condiciones de la prueba y
+agrega su tarjeta en el formulario de Stripe integrado en `/onboarding/pago`.
+Stripe inicia los 7 días gratis al confirmarla y cobra la primera mensualidad al
+finalizar la prueba. Después del pago, el propietario puede administrar su plan
+en **Suscripción** y cancelar desde el portal de Stripe.
+Los cobros de las familias se siguen procesando con Stripe Connect. Las nuevas
+instituciones obtienen acceso al panel cuando Stripe confirma la prueba. Las
+instituciones existentes conservan el acceso concedido y la fecha de su prueba.
+
+1. Crea un precio mensual en la cuenta de plataforma y configura `STRIPE_INSTITUTION_PRICE_ID`.
+   Configura `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` y `STRIPE_SECRET_KEY` de la misma cuenta y modo de Stripe.
+2. Habilita la cancelación en el portal de clientes y configura `STRIPE_INSTITUTION_PORTAL_CONFIGURATION_ID`.
+3. Registra `/api/webhooks/institution-subscription` para eventos de **tu cuenta**
+   con la versión de API del SDK. Usa su `STRIPE_INSTITUTION_WEBHOOK_SECRET`.
+   Eventos: `checkout.session.completed`, `customer.subscription.updated`,
+   `customer.subscription.deleted`, `customer.subscription.paused`,
+   `customer.subscription.resumed`, `customer.subscription.trial_will_end`,
+   `invoice.paid` e `invoice.payment_failed`.
+4. Configura `APP_URL`, `RESEND_API_KEY` y `EMAIL_FROM` para el aviso previo.
+   En Stripe, verifica el calendario de `trial_will_end` y habilita los
+   recordatorios de Stripe si los usarás como respaldo.
+5. Aplica la migración `0029_institution_subscription` con `npm run db:migrate`
+   y comprueba el alta, aviso, cancelación y primer cobro en un entorno de prueba.
+
 ## Roadmap
 
 - [x] **Fase 0 — Fundamentos:** auth, multi-escuela, roles, portales base, infra

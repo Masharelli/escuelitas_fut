@@ -8,7 +8,7 @@ export const MATCH_STATUS_LABELS: Record<MatchStatus, string> = {
 };
 
 export const TOURNAMENT_FORMAT_LABELS: Record<string, string> = {
-  league: "Liga",
+  league: "Tabla por puntos",
   cup: "Copa",
   friendly: "Amistosos",
 };

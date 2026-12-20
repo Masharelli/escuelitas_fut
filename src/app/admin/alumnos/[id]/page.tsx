@@ -2,11 +2,10 @@ import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
 
 import { students as studentsTable } from "@/db/schema";
-import { requireRole, ADMIN_ROLES } from "@/lib/tenant";
+import { requireInstitutionRole, ADMIN_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 import { getStudentInvitations, getLinkedGuardians } from "@/lib/invitations";
 import { getStudentStats } from "@/lib/stats";
-import { hasFeature } from "@/lib/plan";
 import { PageHeader, SecondaryLink } from "@/components/ui";
 import { StudentDetail } from "@/components/student-detail";
 import { StudentStats } from "@/components/student-stats";
@@ -19,7 +18,7 @@ export default async function AlumnoFichaPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const { membership } = await requireRole(ADMIN_ROLES);
+  const { membership } = await requireInstitutionRole(ADMIN_ROLES);
 
   const student = await tenantDb(membership.schoolId).students.findFirst({
     where: eq(studentsTable.id, id),
@@ -27,11 +26,10 @@ export default async function AlumnoFichaPage({
   });
   if (!student) notFound();
 
-  const showStats = hasFeature(membership.school.plan, "stats");
   const [invitations, linked, stats] = await Promise.all([
     getStudentInvitations(id),
     getLinkedGuardians(id),
-    showStats ? getStudentStats(membership.schoolId, id) : Promise.resolve(null),
+    getStudentStats(membership.schoolId, id),
   ]);
 
   return (

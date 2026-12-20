@@ -2,7 +2,7 @@ import { and, asc, count, eq, ilike, or, sql } from "drizzle-orm";
 
 import { db } from "@/db";
 import { students as studentsTable } from "@/db/schema";
-import { requireRole, ADMIN_ROLES } from "@/lib/tenant";
+import { requireInstitutionRole, ADMIN_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 import {
   paymentTrafficLights,
@@ -25,7 +25,7 @@ export default async function AlumnosPage({
   searchParams: Promise<{ q?: string; cat?: string; team?: string; pago?: string }>;
 }) {
   const { q, cat, team, pago } = await searchParams;
-  const { membership } = await requireRole(ADMIN_ROLES);
+  const { membership } = await requireInstitutionRole(ADMIN_ROLES);
   const schoolId = membership.schoolId;
   const tdb = tenantDb(schoolId);
 

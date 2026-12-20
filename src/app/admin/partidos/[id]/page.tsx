@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { headers } from "next/headers";
 import { and, asc, eq } from "drizzle-orm";
 
-import { requireRole, ADMIN_ROLES } from "@/lib/tenant";
+import { requireInstitutionRole, ADMIN_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 import { students as studentsTable, matches as matchesTable } from "@/db/schema";
 import { formatKickoff, MATCH_STATUS_LABELS, type MatchStatus } from "@/lib/competition";
@@ -21,7 +21,7 @@ export default async function MatchDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const { membership } = await requireRole(ADMIN_ROLES);
+  const { membership } = await requireInstitutionRole(ADMIN_ROLES);
   const tdb = tenantDb(membership.schoolId);
 
   const match = await tdb.matches.findFirst({

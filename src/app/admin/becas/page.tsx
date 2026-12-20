@@ -2,7 +2,7 @@ import Link from "next/link";
 import { asc, eq } from "drizzle-orm";
 
 import { discounts as discountsTable, students as studentsTable } from "@/db/schema";
-import { requireRole, OWNER_ROLES } from "@/lib/tenant";
+import { requireInstitutionRole, OWNER_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 import { formatMoney } from "@/lib/billing";
 import { AddButtonLabel, Card, EmptyState, PageHeader } from "@/components/ui";
@@ -31,7 +31,7 @@ export default async function BecasPage({ searchParams }: {
   searchParams: Promise<{ q?: string; filtro?: string; beca?: string }>;
 }) {
   const [{ membership }, { q, filtro, beca }] = await Promise.all([
-    requireRole(OWNER_ROLES),
+    requireInstitutionRole(OWNER_ROLES),
     searchParams,
   ]);
   const schoolId = membership.schoolId;

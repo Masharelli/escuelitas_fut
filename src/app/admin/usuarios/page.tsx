@@ -2,14 +2,14 @@ import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { headers } from "next/headers";
 import { db } from "@/db";
 import { coachTeams, memberships, staffInvitations, teams } from "@/db/schema";
-import { hasCoachAccess, requireRole, OWNER_ROLES } from "@/lib/tenant";
+import { hasCoachAccess, requireInstitutionRole, OWNER_ROLES } from "@/lib/tenant";
 import { isPendingInvitation } from "@/lib/invitation-validity";
 import { PageHeader, Card } from "@/components/ui";
 import { StaffInviteForm } from "./invite-form";
 import { grantStaffAdministration, removeStaffAccess, revokeUserInvitation } from "./actions";
 
 export default async function UsuariosPage() {
-  const { membership } = await requireRole(OWNER_ROLES);
+  const { membership } = await requireInstitutionRole(OWNER_ROLES);
   const schoolId = membership.schoolId;
   const [staff, invites, schoolTeams, assignments] = await Promise.all([
     db.query.memberships.findMany({

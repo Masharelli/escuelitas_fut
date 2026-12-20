@@ -1,22 +1,30 @@
 import { requireRole, ADMIN_ROLES, hasCoachAccess } from "@/lib/tenant";
 import { getUnreadCount } from "@/lib/notifications";
 import { orgVocab } from "@/lib/org";
+import { hasInstitutionAccess } from "@/lib/plan";
 import { PortalShell, type NavItem } from "@/components/portal-shell";
 import selectStyles from "@/components/form/select-styles.module.css";
 import buttonStyles from "./button-styles.module.css";
 
 /** Navegación del panel según el tipo de organización y el plan. */
-function buildNav(kind: string, settingsLabel: string, role: string): NavItem[] {
+function buildNav(kind: string, settingsLabel: string, role: string, hasAccess: boolean): NavItem[] {
   const isOwner = role === "owner";
+  const subscription: NavItem = { href: "/admin/suscripcion", label: "Suscripción", icon: "payments" };
+  if (!hasAccess) {
+    return [
+      { href: "/admin", label: "Inicio", icon: "home" },
+      ...(isOwner ? [subscription] : []),
+    ];
+  }
   if (kind === "league") {
     return [
       { href: "/admin", label: "Inicio", icon: "home" },
       { href: "/admin/liga/equipos", label: "Equipos", icon: "teams" },
       { href: "/admin/liga/temporadas", label: "Temporadas", icon: "trophy" },
       ...(isOwner ? [
-        { href: "/admin/movimientos", label: "Movimientos", icon: "finance" as const },
         { href: "/admin/usuarios", label: "Usuarios", icon: "teams" as const },
         { href: "/admin/escuela", label: settingsLabel, icon: "school" as const },
+        subscription,
       ] : []),
     ];
   }
@@ -33,11 +41,11 @@ function buildNav(kind: string, settingsLabel: string, role: string): NavItem[] 
     { href: "/admin/asistencias", label: "Entrenamientos", icon: "attendance" },
     { href: "/admin/torneos", label: "Torneos", icon: "trophy" },
   ];
-  nav.push({ href: "/admin/gastos", label: isOwner ? "Egresos" : "Registrar gasto", icon: "finance" });
+  if (!isOwner) nav.push({ href: "/admin/gastos", label: "Registrar gasto", icon: "finance" });
   if (isOwner) {
-    nav.push({ href: "/admin/movimientos", label: "Movimientos", icon: "finance" });
     nav.push({ href: "/admin/usuarios", label: "Usuarios", icon: "teams" });
     nav.push({ href: "/admin/escuela", label: settingsLabel, icon: "school" });
+    nav.push(subscription);
   }
   return nav;
 }
@@ -50,7 +58,7 @@ export default async function AdminLayout({
   const { session, membership, candidates } = await requireRole(ADMIN_ROLES);
   const unread = await getUnreadCount(session.user.id);
   const vocab = orgVocab(membership.school.kind);
-  const nav = buildNav(membership.school.kind, vocab.settingsLabel, membership.role);
+  const nav = buildNav(membership.school.kind, vocab.settingsLabel, membership.role, hasInstitutionAccess(membership.school));
   if (hasCoachAccess(membership)) {
     nav.push({ href: "/coach", label: "Portal de entrenador", icon: "teams" });
   }

@@ -5,7 +5,7 @@ import { recordActivity } from "@/lib/activity";
 import { revalidatePath } from "next/cache";
 import { eq } from "drizzle-orm";
 
-import { requireRole, STAFF_ROLES } from "@/lib/tenant";
+import { requireInstitutionRole, STAFF_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 import { assertTeamAccess } from "@/lib/coach";
 import { matches, trainingSessions } from "@/db/schema";
@@ -23,7 +23,7 @@ export async function saveCallups(
   _prev: FormState,
   formData: FormData
 ): Promise<FormState> {
-  const { membership, session } = await requireRole(STAFF_ROLES);
+  const { membership, session } = await requireInstitutionRole(STAFF_ROLES);
   return recordActivity(membership, session.user.name, "Guardar convocatoria", formData, async () => {
   const target = String(formData.get("target") ?? "");
   const targetId = String(formData.get("targetId") ?? "");

@@ -5,7 +5,7 @@ import { recordActivity } from "@/lib/activity";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { requireRole, ADMIN_ROLES } from "@/lib/tenant";
+import { requireInstitutionRole, ADMIN_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 
 export type FormState = { error?: string; ok?: boolean } | undefined;
@@ -22,7 +22,7 @@ export async function createLeagueTeam(
   _prev: FormState,
   formData: FormData
 ): Promise<FormState> {
-  const { membership, session } = await requireRole(ADMIN_ROLES);
+  const { membership, session } = await requireInstitutionRole(ADMIN_ROLES);
   return recordActivity(membership, session.user.name, "Crear equipo de liga", formData, async () => {
   const parsed = teamSchema.safeParse({
     name: formData.get("name"),
@@ -49,7 +49,7 @@ export async function createLeagueTeam(
 }
 
 export async function deleteLeagueTeam(formData: FormData) {
-  const { membership, session } = await requireRole(["owner"]);
+  const { membership, session } = await requireInstitutionRole(["owner"]);
   return recordActivity(membership, session.user.name, "Eliminar equipo de liga", formData, async () => {
   const id = String(formData.get("id") ?? "");
   if (id) {
@@ -70,7 +70,7 @@ export async function addRosterPlayer(
   _prev: FormState,
   formData: FormData
 ): Promise<FormState> {
-  const { membership, session } = await requireRole(ADMIN_ROLES);
+  const { membership, session } = await requireInstitutionRole(ADMIN_ROLES);
   return recordActivity(membership, session.user.name, "Registrar jugador de liga", formData, async () => {
   const parsed = playerSchema.safeParse({
     teamId: formData.get("teamId"),
@@ -99,7 +99,7 @@ export async function addRosterPlayer(
 }
 
 export async function removeRosterPlayer(formData: FormData) {
-  const { membership, session } = await requireRole(ADMIN_ROLES);
+  const { membership, session } = await requireInstitutionRole(ADMIN_ROLES);
   return recordActivity(membership, session.user.name, "Retirar jugador de liga", formData, async () => {
   const id = String(formData.get("id") ?? "");
   const teamId = String(formData.get("teamId") ?? "");

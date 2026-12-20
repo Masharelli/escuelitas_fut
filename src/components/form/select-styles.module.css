@@ -53,6 +53,23 @@
   flex-basis: 100%;
 }
 
+.filterGroupSeparated {
+  flex-basis: 100%;
+  gap: .75rem;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+}
+
+.filterGroupSeparated > .filterSegment {
+  border: 1px solid var(--select-border);
+  border-radius: .9rem;
+}
+
+.admin .filterGroupSeparated select[data-filter-field] {
+  border-radius: calc(.9rem - 1px);
+}
+
 .filterSearch {
   position: relative;
   grid-column: 1 / -1;

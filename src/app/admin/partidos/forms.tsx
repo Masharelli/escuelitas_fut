@@ -1,9 +1,11 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useCallback, useEffect, useId, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 
-import { createMatch, type FormState } from "./actions";
+import { createMatch, createMatchInAgenda, type FormState } from "./actions";
 import { TextField, SelectField } from "@/components/form/fields";
+import { PortalIcon } from "@/components/portal/portal-icon";
 import { SubmitButton } from "@/components/submit-button";
 
 type Option = { value: string; label: string };
@@ -20,17 +22,69 @@ function ErrorMsg({ state }: { state: FormState }) {
 const inputClass =
   "w-full rounded-xl border border-ink/15 bg-white px-3.5 py-2.5 text-ink shadow-sm outline-none transition focus:border-pitch focus:ring-2 focus:ring-pitch/20";
 
+export function ScheduleMatchDialog({ teams, tournaments }: { teams: Option[]; tournaments: Option[] }) {
+  const id = useId();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
+  const router = useRouter();
+  const onSaved = useCallback(() => {
+    dialog.current?.close();
+    router.replace("/admin/partidos", { scroll: false });
+  }, [router]);
+
+  return (
+    <>
+      <button
+        type="button"
+        data-plain
+        aria-haspopup="dialog"
+        aria-controls={id}
+        onClick={() => {
+          dialog.current?.showModal();
+          setOpen(true);
+        }}
+        className="inline-flex min-h-12 items-center gap-2.5 rounded-xl bg-pitch px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-pitch-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pitch sm:px-5 sm:text-base"
+      >
+        <PortalIcon icon="calendar" size={21} />
+        Agendar partido
+      </button>
+      <dialog
+        id={id}
+        ref={dialog}
+        aria-labelledby={`${id}-titulo`}
+        onClose={() => setOpen(false)}
+        className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-3xl border border-outline-variant bg-surface p-5 text-ink shadow-xl backdrop:bg-ink/45 sm:p-6"
+      >
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <h2 id={`${id}-titulo`} className="font-display text-xl font-extrabold">Agendar partido</h2>
+          <button type="button" aria-label="Cerrar" className="md-icon-button" onClick={() => dialog.current?.close()}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="m6 6 12 12M18 6 6 18" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            </svg>
+          </button>
+        </div>
+        {open ? <CreateMatchForm teams={teams} tournaments={tournaments} onSaved={onSaved} /> : null}
+      </dialog>
+    </>
+  );
+}
+
 export function CreateMatchForm({
   teams,
   tournaments,
+  onSaved,
 }: {
   teams: Option[];
   tournaments: Option[];
+  onSaved?: () => void;
 }) {
   const [state, action] = useActionState<FormState, FormData>(
-    createMatch,
+    onSaved ? createMatchInAgenda : createMatch,
     undefined
   );
+  useEffect(() => {
+    if (state?.ok) onSaved?.();
+  }, [state, onSaved]);
 
   return (
     <form action={action} className="space-y-3">

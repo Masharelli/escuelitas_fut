@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { requireRole, ADMIN_ROLES } from "@/lib/tenant";
+import { requireInstitutionRole, ADMIN_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 import { saveImage, hasUpload } from "@/lib/uploads";
 
@@ -24,7 +24,7 @@ export async function createTournament(
   _prev: FormState,
   formData: FormData
 ): Promise<FormState> {
-  const { membership, session } = await requireRole(ADMIN_ROLES);
+  const { membership, session } = await requireInstitutionRole(ADMIN_ROLES);
   return recordActivity(membership, session.user.name, "Crear torneo", formData, async () => {
   const parsed = tournamentSchema.safeParse({
     name: formData.get("name"),
@@ -58,7 +58,7 @@ export async function createTournament(
 }
 
 export async function deleteTournament(formData: FormData) {
-  const { membership, session } = await requireRole(ADMIN_ROLES);
+  const { membership, session } = await requireInstitutionRole(ADMIN_ROLES);
   return recordActivity(membership, session.user.name, "Eliminar torneo", formData, async () => {
   const id = String(formData.get("id") ?? "");
   if (id) {
@@ -74,7 +74,7 @@ export async function uploadResultsImage(
   _prev: FormState,
   formData: FormData
 ): Promise<FormState> {
-  const { membership, session } = await requireRole(ADMIN_ROLES);
+  const { membership, session } = await requireInstitutionRole(ADMIN_ROLES);
   return recordActivity(membership, session.user.name, "Subir imagen de torneo", formData, async () => {
   const id = String(formData.get("tournamentId") ?? "");
   const tdb = tenantDb(membership.schoolId);
@@ -95,7 +95,7 @@ export async function uploadResultsImage(
 }
 
 export async function removeResultsImage(formData: FormData) {
-  const { membership, session } = await requireRole(ADMIN_ROLES);
+  const { membership, session } = await requireInstitutionRole(ADMIN_ROLES);
   return recordActivity(membership, session.user.name, "Retirar imagen de torneo", formData, async () => {
   const id = String(formData.get("tournamentId") ?? "");
   if (id) {
@@ -119,7 +119,7 @@ export async function addStanding(
   _prev: FormState,
   formData: FormData
 ): Promise<FormState> {
-  const { membership, session } = await requireRole(ADMIN_ROLES);
+  const { membership, session } = await requireInstitutionRole(ADMIN_ROLES);
   return recordActivity(membership, session.user.name, "Agregar posición de torneo", formData, async () => {
   const parsed = standingSchema.safeParse({
     tournamentId: formData.get("tournamentId"),
@@ -155,7 +155,7 @@ export async function addStanding(
 }
 
 export async function updateStanding(formData: FormData) {
-  const { membership, session } = await requireRole(ADMIN_ROLES);
+  const { membership, session } = await requireInstitutionRole(ADMIN_ROLES);
   return recordActivity(membership, session.user.name, "Modificar posición de torneo", formData, async () => {
   const id = String(formData.get("id") ?? "");
   const tournamentId = String(formData.get("tournamentId") ?? "");
@@ -178,7 +178,7 @@ export async function updateStanding(formData: FormData) {
 }
 
 export async function deleteStanding(formData: FormData) {
-  const { membership, session } = await requireRole(ADMIN_ROLES);
+  const { membership, session } = await requireInstitutionRole(ADMIN_ROLES);
   return recordActivity(membership, session.user.name, "Eliminar posición de torneo", formData, async () => {
   const id = String(formData.get("id") ?? "");
   const tournamentId = String(formData.get("tournamentId") ?? "");

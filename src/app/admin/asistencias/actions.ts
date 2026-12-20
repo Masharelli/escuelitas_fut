@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { requireRole, STAFF_ROLES } from "@/lib/tenant";
+import { requireInstitutionRole, STAFF_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 import { assertTeamAccess } from "@/lib/coach";
 import { formatKickoff } from "@/lib/competition";
@@ -39,7 +39,7 @@ export async function createSession(
   _prev: FormState,
   formData: FormData
 ): Promise<FormState> {
-  const { membership, session } = await requireRole(STAFF_ROLES);
+  const { membership, session } = await requireInstitutionRole(STAFF_ROLES);
   return recordActivity(membership, session.user.name, "Crear entrenamiento", formData, async () => {
   const parsed = createSchema.safeParse({
     teamId: formData.get("teamId"),
@@ -107,7 +107,7 @@ export async function saveAttendance(
   _prev: FormState,
   formData: FormData
 ): Promise<FormState> {
-  const { membership, session } = await requireRole(STAFF_ROLES);
+  const { membership, session } = await requireInstitutionRole(STAFF_ROLES);
   return recordActivity(membership, session.user.name, "Registrar asistencias", formData, async () => {
   const sessionId = String(formData.get("sessionId") ?? "");
   if (!sessionId) return { error: "Sesión no encontrada" };
@@ -160,7 +160,7 @@ export async function saveAttendance(
 }
 
 export async function deleteSession(formData: FormData) {
-  const { membership, session } = await requireRole(STAFF_ROLES);
+  const { membership, session } = await requireInstitutionRole(STAFF_ROLES);
   return recordActivity(membership, session.user.name, "Eliminar entrenamiento", formData, async () => {
   const sessionId = String(formData.get("sessionId") ?? "");
   if (!sessionId) redirect("/admin/asistencias");

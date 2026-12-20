@@ -24,11 +24,13 @@ export function FilterBar({
   search,
   month,
   selects = [],
+  separated = false,
 }: {
   search?: { key: string; placeholder: string; grouped?: boolean };
   /** defaultValue: lo que muestra el input cuando la URL no trae el parámetro. */
   month?: { key: string; defaultValue?: string };
   selects?: SelectFilter[];
+  separated?: boolean;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -111,7 +113,7 @@ export function FilterBar({
         <div
           role="group"
           aria-label={search?.grouped ? "Búsqueda y filtros" : "Filtros"}
-          className={search?.grouped ? `${styles.filterGroup} ${styles.filterGroupWithSearch}` : styles.filterGroup}
+          className={`${styles.filterGroup}${search?.grouped ? ` ${styles.filterGroupWithSearch}` : ""}${separated ? ` ${styles.filterGroupSeparated}` : ""}`}
         >
           {search?.grouped && searchControl}
           {month && (

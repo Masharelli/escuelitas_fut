@@ -18,8 +18,8 @@ export default async function LoginPage({
   searchParams: Promise<{ next?: string; e?: string }>;
 }) {
   const { next, e } = await searchParams;
-  const target = safeNext(next);
   const school = e ? await getSchoolBySlug(e) : null;
+  const target = safeNext(next) ?? (school ? "/padres" : undefined);
 
   // Preserva el contexto (a dónde ir + de qué escuela) al cambiar a registro.
   const qs = new URLSearchParams();

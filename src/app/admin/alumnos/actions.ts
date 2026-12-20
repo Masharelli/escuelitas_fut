@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { requireRole, ADMIN_ROLES } from "@/lib/tenant";
+import { requireInstitutionRole, ADMIN_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 import { saveImage, hasUpload } from "@/lib/uploads";
 import { createInvitation, revokeInvitation } from "@/lib/invitations";
@@ -125,7 +125,7 @@ export async function createStudent(
   _prev: FormState,
   formData: FormData
 ): Promise<FormState> {
-  const { membership, session } = await requireRole(ADMIN_ROLES);
+  const { membership, session } = await requireInstitutionRole(ADMIN_ROLES);
   return recordActivity(membership, session.user.name, "Registrar alumno", formData, async () => {
   const parsed = parse(formData);
   if (!parsed.success) {
@@ -185,7 +185,7 @@ function readScholarshipDay(value: FormDataEntryValue | null) {
 }
 
 export async function setScholarshipPaymentDay(formData: FormData) {
-  const { membership, session } = await requireRole(["owner"]);
+  const { membership, session } = await requireInstitutionRole(["owner"]);
   return recordActivity(membership, session.user.name, "Modificar vencimiento de beca", formData, async () => {
     const studentId = String(formData.get("studentId") ?? "");
     const day = readScholarshipDay(formData.get("scholarshipPaymentDay"));
@@ -207,7 +207,7 @@ export async function updateStudent(
   _prev: FormState,
   formData: FormData
 ): Promise<FormState> {
-  const { membership, session } = await requireRole(ADMIN_ROLES);
+  const { membership, session } = await requireInstitutionRole(ADMIN_ROLES);
   return recordActivity(membership, session.user.name, "Modificar alumno", formData, async () => {
   const id = String(formData.get("id") ?? "");
   if (!id) return { error: "Alumno no encontrado" };
@@ -251,7 +251,7 @@ export async function updateStudent(
 
 /** Genera (o reutiliza) un enlace de invitación de tutor para el alumno. */
 export async function inviteGuardian(formData: FormData) {
-  const { membership, session } = await requireRole(ADMIN_ROLES);
+  const { membership, session } = await requireInstitutionRole(ADMIN_ROLES);
   return recordActivity(membership, session.user.name, "Invitar tutor", formData, async () => {
   const studentId = String(formData.get("studentId") ?? "");
   if (!studentId) return;
@@ -268,7 +268,7 @@ export async function inviteGuardian(formData: FormData) {
 
 /** Revoca una invitación de tutor pendiente. */
 export async function revokeGuardianInvitation(formData: FormData) {
-  const { membership, session } = await requireRole(ADMIN_ROLES);
+  const { membership, session } = await requireInstitutionRole(ADMIN_ROLES);
   return recordActivity(membership, session.user.name, "Revocar invitación de tutor", formData, async () => {
   const id = String(formData.get("invitationId") ?? "");
   const studentId = String(formData.get("studentId") ?? "");
@@ -280,7 +280,7 @@ export async function revokeGuardianInvitation(formData: FormData) {
 }
 
 export async function deleteStudent(formData: FormData) {
-  const { membership, session } = await requireRole(["owner"]);
+  const { membership, session } = await requireInstitutionRole(["owner"]);
   return recordActivity(membership, session.user.name, "Eliminar alumno", formData, async () => {
   const id = String(formData.get("id") ?? "");
   if (id) {

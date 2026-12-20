@@ -5,13 +5,13 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
 import { coachTeams, memberships, teams } from "@/db/schema";
-import { requireRole, OWNER_ROLES } from "@/lib/tenant";
+import { requireInstitutionRole, OWNER_ROLES } from "@/lib/tenant";
 import { createStaffInvitation, revokeStaffInvitation } from "@/lib/staff-invitations";
 import { recordActivity } from "@/lib/activity";
 
 export type UserState = { error?: string; ok?: boolean } | undefined;
 export async function inviteStaff(_prev: UserState, formData: FormData): Promise<UserState> {
-  const { membership, session } = await requireRole(OWNER_ROLES);
+  const { membership, session } = await requireInstitutionRole(OWNER_ROLES);
   const email = z.email().safeParse(String(formData.get("email") ?? "").trim().toLowerCase());
   if (!email.success) return { error: "Escribe un correo válido." };
   const role = z.enum(["admin", "coach"]).safeParse(formData.get("role"));
@@ -33,7 +33,7 @@ export async function inviteStaff(_prev: UserState, formData: FormData): Promise
   });
 }
 export async function revokeUserInvitation(formData: FormData) {
-  const { membership, session } = await requireRole(OWNER_ROLES);
+  const { membership, session } = await requireInstitutionRole(OWNER_ROLES);
   return recordActivity(membership, session.user.name, "Revocar invitación de personal", formData, async () => {
     await revokeStaffInvitation(String(formData.get("id") ?? ""), membership.schoolId);
     revalidatePath("/admin/usuarios");
@@ -42,7 +42,7 @@ export async function revokeUserInvitation(formData: FormData) {
 }
 
 export async function grantStaffAdministration(formData: FormData) {
-  const { membership, session } = await requireRole(OWNER_ROLES);
+  const { membership, session } = await requireInstitutionRole(OWNER_ROLES);
   return recordActivity(membership, session.user.name, "Otorgar administración a entrenador", formData, async () => {
     await db.update(memberships).set({ role: "admin", alsoCoach: true }).where(and(
       eq(memberships.id, String(formData.get("id") ?? "")),
@@ -55,7 +55,7 @@ export async function grantStaffAdministration(formData: FormData) {
 }
 
 export async function removeStaffAccess(formData: FormData) {
-  const { membership, session } = await requireRole(OWNER_ROLES);
+  const { membership, session } = await requireInstitutionRole(OWNER_ROLES);
   const requested = formData.get("role");
   if (requested !== null && requested !== "admin" && requested !== "coach") return;
   const action = requested === "admin" ? "Retirar administración"

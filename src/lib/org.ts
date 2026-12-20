@@ -1,8 +1,5 @@
 /**
- * Vocabulario por tipo de organización (Fase L1). El mismo producto sirve
- * academias (escuelitas) y ligas; este helper centraliza cómo nombramos las
- * cosas en la UI según el `kind`, para no tener "escuela" hardcodeado por todos
- * lados cuando el tenant es una liga.
+ * Vocabulario del panel para escuelas y ligas registradas anteriormente.
  */
 
 export type OrgKind = "academy" | "league";
@@ -17,8 +14,6 @@ export type OrgVocab = {
   portalLabel: string;
   /** Etiqueta de la sección de ajustes ("Mi escuela" / "Mi liga"). */
   settingsLabel: string;
-  /** Título y subtítulo del onboarding. */
-  createTitle: string;
 };
 
 const ACADEMY: OrgVocab = {
@@ -27,7 +22,6 @@ const ACADEMY: OrgVocab = {
   Noun: "Escuela",
   portalLabel: "Administración",
   settingsLabel: "Mi escuela",
-  createTitle: "Crea tu escuela",
 };
 
 const LEAGUE: OrgVocab = {
@@ -36,7 +30,6 @@ const LEAGUE: OrgVocab = {
   Noun: "Liga",
   portalLabel: "Administración",
   settingsLabel: "Mi liga",
-  createTitle: "Crea tu liga",
 };
 
 export function orgVocab(kind: OrgKind | string | null | undefined): OrgVocab {

@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 
-import { requireRole, ADMIN_ROLES } from "@/lib/tenant";
+import { requireInstitutionRole, ADMIN_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 import { PageHeader } from "@/components/ui";
 import { StudentForm } from "../../student-form";
@@ -13,7 +13,7 @@ export default async function EditarAlumnoPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const { membership } = await requireRole(ADMIN_ROLES);
+  const { membership } = await requireInstitutionRole(ADMIN_ROLES);
 
   const student = await tenantDb(membership.schoolId).students.findById(id);
   if (!student) notFound();

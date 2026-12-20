@@ -6,7 +6,6 @@ import { Card, PageHeader } from "@/components/ui";
 import { StudentDetail } from "@/components/student-detail";
 import { StudentStats } from "@/components/student-stats";
 import { getStudentStats } from "@/lib/stats";
-import { hasFeature } from "@/lib/plan";
 import { activeDiscountsByStudent, scholarshipLabel } from "@/lib/billing";
 
 export default async function HijoDetallePage({
@@ -20,7 +19,7 @@ export default async function HijoDetallePage({
   const child = await getMyChild(session.user.id, id);
   if (!child) notFound();
   const [stats, discounts] = await Promise.all([
-    child.tenant && hasFeature(child.tenant.plan, "stats") ? getStudentStats(child.schoolId, child.id) : null,
+    getStudentStats(child.schoolId, child.id),
     activeDiscountsByStudent(child.schoolId, child.id),
   ]);
   const scholarships = discounts.get(child.id) ?? [];

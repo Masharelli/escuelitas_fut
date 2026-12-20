@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect, notFound } from "next/navigation";
 import { asc, eq } from "drizzle-orm";
 
-import { requireRole, ADMIN_ROLES } from "@/lib/tenant";
+import { requireInstitutionRole, ADMIN_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 import { rosterPlayers as rosterTable, leagueTeams } from "@/db/schema";
 import { PageHeader, Card } from "@/components/ui";
@@ -15,7 +15,7 @@ export default async function LigaTeamPage({
   params: Promise<{ teamId: string }>;
 }) {
   const { teamId } = await params;
-  const { membership } = await requireRole(ADMIN_ROLES);
+  const { membership } = await requireInstitutionRole(ADMIN_ROLES);
   if (membership.school.kind !== "league") redirect("/admin");
   const tdb = tenantDb(membership.schoolId);
 

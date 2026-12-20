@@ -53,7 +53,7 @@ export async function claimStudentsByEmail(
 export const getGuardianMembership = cache(async () => {
   const session = await requireAuth();
   await claimStudentsByEmail(session.user.id, session.user.email);
-  return getActiveMembership();
+  return getActiveMembership("/acceso-familias");
 });
 
 /** Hijos vinculados al usuario, con su categoría, equipo y escuela. */

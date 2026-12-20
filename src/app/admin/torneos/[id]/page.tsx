@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { desc, eq } from "drizzle-orm";
 
-import { requireRole, ADMIN_ROLES } from "@/lib/tenant";
+import { requireInstitutionRole, ADMIN_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 import {
   matches as matchesTable,
@@ -32,7 +32,7 @@ export default async function TorneoDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const { membership } = await requireRole(ADMIN_ROLES);
+  const { membership } = await requireInstitutionRole(ADMIN_ROLES);
   const tdb = tenantDb(membership.schoolId);
 
   const tournament = await tdb.tournaments.findFirst({
@@ -131,10 +131,9 @@ export default async function TorneoDetailPage({
         <AddStandingForm tournamentId={tournament.id} />
       </Card>
 
-      {/* Foto de resultados que publica la liga */}
-      <h2 className="mt-8 font-display text-lg font-bold">Resultados de la liga</h2>
+      <h2 className="mt-8 font-display text-lg font-bold">Resultados oficiales</h2>
       <p className="mt-1 mb-3 text-xs text-ink-soft">
-        Sube la foto de la tabla o los resultados oficiales que publica la liga.
+        Sube la foto de la tabla o los resultados que publicó el organizador del torneo.
       </p>
       {tournament.resultsImageUrl ? (
         <div className="space-y-3">

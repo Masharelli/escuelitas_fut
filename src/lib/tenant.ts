@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { auth } from "@/auth";
 import { db } from "@/db";
 import { memberships } from "@/db/schema";
+import { hasInstitutionAccess } from "@/lib/plan";
 
 export type Role = "owner" | "admin" | "coach" | "parent";
 
@@ -74,15 +75,15 @@ type Membership = Awaited<ReturnType<typeof getMyMemberships>>[number];
 
 /**
  * Resuelve la membresía "activa" del usuario, respetando la escuela elegida en
- * la cookie. Redirige a /onboarding si no tiene ninguna. `all` trae todas sus
+ * la cookie. Redirige a `emptyHref` si no tiene ninguna. `all` trae todas sus
  * membresías para poder ofrecer un selector de escuela.
  */
-export async function getActiveMembership() {
+export async function getActiveMembership(emptyHref = "/onboarding") {
   const session = await requireAuth();
   const mine = await getMyMemberships(session.user.id);
 
   if (mine.length === 0) {
-    redirect("/onboarding");
+    redirect(emptyHref);
   }
 
   const membership = pickPreferred(mine, await getActiveSchoolId());
@@ -120,4 +121,14 @@ export async function requireRole(allowed: Role[]) {
   const membership = pickPreferred(candidates, await getActiveSchoolId());
 
   return { session, membership, all: mine, candidates };
+}
+
+/** Exige una suscripción vigente para las operaciones del panel administrativo. */
+export async function requireInstitutionRole(allowed: Role[]) {
+  const access = await requireRole(allowed);
+  const { membership } = access;
+  if (membership.role !== "coach" && !hasInstitutionAccess(membership.school)) {
+    redirect(membership.role === "owner" ? "/admin/suscripcion" : "/admin");
+  }
+  return access;
 }

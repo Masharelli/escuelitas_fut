@@ -7,7 +7,7 @@ import {
   students as studentsTable,
   matches as matchesTable,
 } from "@/db/schema";
-import { requireRole, ADMIN_ROLES } from "@/lib/tenant";
+import { requireInstitutionRole, ADMIN_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 import {
   teamRecord,
@@ -31,7 +31,7 @@ export default async function EquipoDetallePage({
   params: Promise<{ teamId: string }>;
 }) {
   const { teamId } = await params;
-  const { membership } = await requireRole(ADMIN_ROLES);
+  const { membership } = await requireInstitutionRole(ADMIN_ROLES);
 
   const tdb = tenantDb(membership.schoolId);
   const team = await tdb.teams.findFirst({
