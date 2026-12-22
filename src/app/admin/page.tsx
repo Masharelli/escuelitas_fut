@@ -8,10 +8,16 @@ import { leagueTeams, matches, seasons, students, teams } from "@/db/schema";
 import { requireRole, ADMIN_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 import { institutionAccess, institutionDate } from "@/lib/plan";
+import { MonthlyOverview } from "./monthly-overview";
 
 type DashboardLink = { icon: NavIcon; label: string; href: string };
+type DashboardAction = { href: string; label: string; add?: boolean };
 
-export default async function AdminHomePage() {
+const registerStudent = { href: "/admin/alumnos/nuevo", label: "Registrar alumno", add: true };
+
+export default async function AdminHomePage({ searchParams }: {
+  searchParams: Promise<{ mes?: string | string[] }>;
+}) {
   const { membership, session } = await requireRole(ADMIN_ROLES);
   const firstName = session.user.name?.trim().split(/\s+/)[0];
   const title = firstName ? `Hola, ${firstName}` : "Inicio";
@@ -53,6 +59,18 @@ export default async function AdminHomePage() {
     );
   }
 
+  if (membership.role === "owner") {
+    const { mes } = await searchParams;
+
+    return (
+      <div className="mx-auto w-full max-w-[80rem]">
+        <DashboardWelcome title={title} schoolName={membership.school.name} action={registerStudent} />
+        {banner}
+        <MonthlyOverview schoolId={membership.schoolId} month={mes} />
+      </div>
+    );
+  }
+
   const [[studentCount], [teamCount], [upcomingCount]] = await Promise.all([
     db.select({ value: count() }).from(students).where(tdb.students.scope()),
     db.select({ value: count() }).from(teams).where(tdb.teams.scope()),
@@ -66,7 +84,7 @@ export default async function AdminHomePage() {
     <Dashboard
       title={title}
       schoolName={membership.school.name}
-      action={{ href: "/admin/alumnos/nuevo", label: "Registrar alumno", add: true }}
+      action={registerStudent}
       banner={banner}
       stats={[
         { icon: "students", label: "Alumnos", href: "/admin/alumnos", value: studentCount.value },
@@ -92,28 +110,14 @@ function Dashboard({
 }: {
   title: string;
   schoolName: string;
-  action: { href: string; label: string; add?: boolean };
+  action: DashboardAction;
   banner?: React.ReactNode;
   stats: (DashboardLink & { value: number })[];
   shortcuts?: DashboardLink[];
 }) {
   return (
     <div className="mx-auto w-full max-w-6xl">
-      <header className="pitch-panel rounded-[1.75rem] bg-primary-container px-5 py-7 text-on-primary-container sm:px-8 sm:py-9">
-        <div className="flex flex-col items-start gap-5 sm:flex-row sm:items-end sm:justify-between">
-          <div className="min-w-0">
-            <p className="text-sm font-semibold">{schoolName}</p>
-            <h1 className="mt-1 font-display text-4xl font-extrabold leading-tight tracking-tight sm:text-5xl">
-              {title}
-            </h1>
-          </div>
-          <div className="min-w-0 sm:shrink-0">
-            <PrimaryLink href={action.href}>
-              {action.add ? <AddButtonLabel>{action.label}</AddButtonLabel> : <>{action.label} <span aria-hidden="true">→</span></>}
-            </PrimaryLink>
-          </div>
-        </div>
-      </header>
+      <DashboardWelcome title={title} schoolName={schoolName} action={action} />
 
       {banner}
 
@@ -154,6 +158,28 @@ function Dashboard({
         </section>
       )}
     </div>
+  );
+}
+
+function DashboardWelcome({ title, schoolName, action }: {
+  title: string;
+  schoolName: string;
+  action: DashboardAction;
+}) {
+  return (
+    <header className="pitch-panel rounded-[1.75rem] bg-primary-container px-5 py-7 text-on-primary-container sm:px-8 sm:py-9">
+      <div className="flex flex-col items-start gap-5 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0 wrap-anywhere">
+          <p className="text-sm font-semibold">{schoolName}</p>
+          <h1 className="mt-1 font-display text-4xl font-extrabold leading-tight tracking-tight sm:text-5xl">
+            {title}
+          </h1>
+        </div>
+        <PrimaryLink href={action.href}>
+          {action.add ? <AddButtonLabel>{action.label}</AddButtonLabel> : <>{action.label} <span aria-hidden="true">→</span></>}
+        </PrimaryLink>
+      </div>
+    </header>
   );
 }
 

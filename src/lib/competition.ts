@@ -13,6 +13,16 @@ export const TOURNAMENT_FORMAT_LABELS: Record<string, string> = {
   friendly: "Amistosos",
 };
 
+export function rankTournamentStandings<T extends { won: number; drawn: number; goalsFor: number; goalsAgainst: number }>(standings: T[]) {
+  return standings
+    .map((standing) => ({
+      ...standing,
+      pts: standing.won * 3 + standing.drawn,
+      gd: standing.goalsFor - standing.goalsAgainst,
+    }))
+    .sort((a, b) => b.pts - a.pts || b.gd - a.gd || b.goalsFor - a.goalsFor);
+}
+
 /** Fecha/hora de un partido → "vie 20 jun, 10:00". */
 export function formatKickoff(date: Date): string {
   return new Intl.DateTimeFormat("es-MX", {

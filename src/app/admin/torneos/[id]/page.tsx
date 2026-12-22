@@ -12,19 +12,20 @@ import {
 import {
   TOURNAMENT_FORMAT_LABELS,
   formatKickoff,
+  rankTournamentStandings,
   scoreLabel,
   resultOf,
   MATCH_STATUS_LABELS,
   type MatchStatus,
 } from "@/lib/competition";
 import { PageHeader, Card } from "@/components/ui";
-import { AddStandingForm, ResultsImageForm } from "../forms";
+import { AddStandingForm } from "../forms";
 import {
   updateStanding,
   deleteStanding,
   deleteTournament,
-  removeResultsImage,
 } from "../actions";
+import { OfficialTournamentResults } from "../tournament-panel";
 
 export default async function TorneoDetailPage({
   params,
@@ -52,9 +53,7 @@ export default async function TorneoDetailPage({
     }),
   ]);
 
-  const table = standings
-    .map((s) => ({ ...s, pts: s.won * 3 + s.drawn, gd: s.goalsFor - s.goalsAgainst }))
-    .sort((a, b) => b.pts - a.pts || b.gd - a.gd || b.goalsFor - a.goalsFor);
+  const table = rankTournamentStandings(standings);
 
   return (
     <div className="mx-auto w-full max-w-4xl">
@@ -131,33 +130,8 @@ export default async function TorneoDetailPage({
         <AddStandingForm tournamentId={tournament.id} />
       </Card>
 
-      <h2 className="mt-8 font-display text-lg font-bold">Resultados oficiales</h2>
-      <p className="mt-1 mb-3 text-xs text-ink-soft">
-        Sube la foto de la tabla o los resultados que publicó el organizador del torneo.
-      </p>
-      {tournament.resultsImageUrl ? (
-        <div className="space-y-3">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={tournament.resultsImageUrl}
-            alt={`Resultados de ${tournament.name}`}
-            className="max-h-[520px] w-auto max-w-full rounded-2xl border border-ink/10 shadow-sm"
-          />
-          <form action={removeResultsImage}>
-            <input type="hidden" name="tournamentId" value={tournament.id} />
-            <button
-              type="submit"
-              className="rounded-full px-3 py-1.5 text-xs font-medium text-ink-soft transition hover:bg-red-50 hover:text-red-600"
-            >
-              Quitar imagen
-            </button>
-          </form>
-        </div>
-      ) : (
-        <Card>
-          <ResultsImageForm tournamentId={tournament.id} />
-        </Card>
-      )}
+      <h2 className="mt-8 mb-3 font-display text-lg font-bold">Resultados oficiales</h2>
+      <OfficialTournamentResults tournament={tournament} />
 
       {/* Partidos del torneo */}
       <h2 className="mt-8 font-display text-lg font-bold">Partidos de este torneo</h2>

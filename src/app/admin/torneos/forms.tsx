@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useRef } from "react";
+import { useRouter } from "next/navigation";
 
 import {
   createTournament,
@@ -10,6 +11,7 @@ import {
 } from "./actions";
 import { TextField, SelectField } from "@/components/form/fields";
 import { SubmitButton } from "@/components/submit-button";
+import { ActionDialog } from "@/components/portal/action-dialog";
 import { TOURNAMENT_FORMAT_LABELS } from "@/lib/competition";
 
 type Option = { value: string; label: string };
@@ -32,15 +34,35 @@ const FORMATS: Option[] = [
 const dateInput =
   "w-full rounded-xl border border-ink/15 bg-white px-3.5 py-2.5 text-ink shadow-sm outline-none transition focus:border-pitch focus:ring-2 focus:ring-pitch/20";
 
-export function CreateTournamentForm({ categories }: { categories: Option[] }) {
+export function CreateTournamentDialog({ categories }: { categories: Option[] }) {
+  return (
+    <ActionDialog title="Nuevo torneo" primary>
+      <CreateTournamentForm categories={categories} />
+    </ActionDialog>
+  );
+}
+
+export function AddStandingDialog({ tournamentId }: { tournamentId: string }) {
+  return (
+    <ActionDialog title="Agregar equipo">
+      <AddStandingForm tournamentId={tournamentId} />
+    </ActionDialog>
+  );
+}
+
+function CreateTournamentForm({ categories }: { categories: Option[] }) {
+  const router = useRouter();
+  const ref = useRef<HTMLFormElement>(null);
   const [state, action] = useActionState<FormState, FormData>(
     createTournament,
     undefined
   );
-  const ref = useRef<HTMLFormElement>(null);
   useEffect(() => {
-    if (state?.ok) ref.current?.reset();
-  }, [state]);
+    if (state?.tournamentId) {
+      ref.current?.closest("dialog")?.close();
+      router.replace(`/admin/torneos?torneo=${encodeURIComponent(state.tournamentId)}`, { scroll: false });
+    }
+  }, [state, router]);
 
   return (
     <form ref={ref} action={action} className="space-y-3">
@@ -78,7 +100,10 @@ export function AddStandingForm({ tournamentId }: { tournamentId: string }) {
   );
   const ref = useRef<HTMLFormElement>(null);
   useEffect(() => {
-    if (state?.ok) ref.current?.reset();
+    if (state?.ok) {
+      ref.current?.reset();
+      ref.current?.closest("dialog")?.close();
+    }
   }, [state]);
 
   return (

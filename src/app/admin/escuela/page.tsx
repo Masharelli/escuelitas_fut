@@ -7,6 +7,7 @@ export default async function EscuelaPage() {
   const { name, logoUrl, description, phone, email, address, city, primaryColor } = school;
   return (
     <EscuelaForm
+      key={school.id}
       school={{ name, logoUrl, description, phone, email, address, city, primaryColor }}
     />
   );

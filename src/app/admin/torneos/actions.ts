@@ -6,11 +6,17 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
+import { tournaments } from "@/db/schema";
 import { requireInstitutionRole, ADMIN_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 import { saveImage, hasUpload } from "@/lib/uploads";
 
-export type FormState = { error?: string; ok?: boolean } | undefined;
+export type FormState = { error?: string; ok?: boolean; tournamentId?: string } | undefined;
+
+function revalidateTournament(id: string) {
+  revalidatePath("/admin/torneos");
+  revalidatePath(`/admin/torneos/${id}`);
+}
 
 const tournamentSchema = z.object({
   name: z.string().min(1, "Escribe el nombre del torneo"),
@@ -44,16 +50,16 @@ export async function createTournament(
     if (cat) categoryId = cat.id;
   }
 
-  await tdb.tournaments.insert({
+  const [{ id }] = await tdb.tournaments.insert({
     name: parsed.data.name,
     format: parsed.data.format,
     categoryId,
     startsOn: parsed.data.startsOn || null,
     endsOn: parsed.data.endsOn || null,
-  });
+  }).returning({ id: tournaments.id });
 
   revalidatePath("/admin/torneos");
-  return { ok: true };
+  return { ok: true, tournamentId: id };
   });
 }
 
@@ -89,7 +95,7 @@ export async function uploadResultsImage(
   } catch (e) {
     return { error: e instanceof Error ? e.message : "No se pudo subir la imagen" };
   }
-  revalidatePath(`/admin/torneos/${id}`);
+  revalidateTournament(id);
   return { ok: true };
   });
 }
@@ -103,7 +109,7 @@ export async function removeResultsImage(formData: FormData) {
       resultsImageUrl: null,
     });
   }
-  revalidatePath(`/admin/torneos/${id}`);
+  revalidateTournament(id);
   });
 }
 
@@ -149,7 +155,7 @@ export async function addStanding(
     goalsAgainst: intField(formData, "goalsAgainst"),
   });
 
-  revalidatePath(`/admin/torneos/${tournament.id}`);
+  revalidateTournament(tournament.id);
   return { ok: true };
   });
 }
@@ -173,7 +179,7 @@ export async function updateStanding(formData: FormData) {
     goalsFor: intField(formData, "goalsFor"),
     goalsAgainst: intField(formData, "goalsAgainst"),
   });
-  revalidatePath(`/admin/torneos/${tournamentId}`);
+  revalidateTournament(tournamentId);
   });
 }
 
@@ -185,6 +191,6 @@ export async function deleteStanding(formData: FormData) {
   if (id) {
     await tenantDb(membership.schoolId).tournamentStandings.deleteById(id);
   }
-  revalidatePath(`/admin/torneos/${tournamentId}`);
+  revalidateTournament(tournamentId);
   });
 }

@@ -99,6 +99,29 @@
   }
 }
 
+.filterGroupWithSearch.filterGroupSeparated {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.filterGroupSeparated > .filterSearch {
+  border: 1px solid var(--select-border);
+  border-radius: .9rem;
+}
+
+.filterGroupSeparated > .filterSearch > input {
+  border-radius: inherit;
+}
+
+@media (width >= 40rem) {
+  .filterGroupWithSearch.filterGroupSeparated:has(> :nth-child(2):last-child) {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  }
+
+  .filterGroupWithSearch.filterGroupSeparated:has(> :nth-child(2):last-child) > .filterSearch {
+    grid-column: auto;
+  }
+}
+
 .filterSegment {
   position: relative;
   min-width: 0;
