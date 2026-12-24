@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import Link from "next/link";
 
 import { authenticate } from "../actions";
 import { TextField } from "@/components/text-field";
@@ -25,6 +26,12 @@ export function LoginForm({ next }: { next?: string }) {
         type="password"
         autoComplete="current-password"
       />
+      <Link
+        href="/recuperar-contrasena"
+        className="inline-block text-sm font-semibold text-pitch hover:text-pitch-deep hover:underline"
+      >
+        ¿Olvidaste tu contraseña?
+      </Link>
 
       {state?.error && (
         <p

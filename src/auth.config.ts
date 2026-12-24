@@ -26,16 +26,8 @@ export const authConfig = {
     authorized({ auth, request: { nextUrl } }) {
       const isLoggedIn = !!auth?.user;
       const path = nextUrl.pathname;
-      const isProtected =
-        path.startsWith("/admin") || path.startsWith("/padres");
-
-      if (isProtected) return isLoggedIn;
-
-      // Si ya inició sesión y va a /login o /registro, lo mandamos al inicio.
-      if (isLoggedIn && (path === "/login" || path === "/registro")) {
-        return Response.redirect(new URL("/", nextUrl.origin));
-      }
-      return true;
+      const isProtected = path.startsWith("/admin") || path.startsWith("/padres");
+      return !isProtected || isLoggedIn;
     },
     jwt({ token, user }) {
       if (user) {

@@ -8,6 +8,7 @@ import { AuthError } from "next-auth";
 import { signIn } from "@/auth";
 import { db } from "@/db";
 import { users } from "@/db/schema";
+import { newPasswordSchema } from "@/lib/password";
 import { safeNext } from "@/lib/safe-next";
 
 export type ActionState = { error?: string } | undefined;
@@ -15,7 +16,7 @@ export type ActionState = { error?: string } | undefined;
 const registerSchema = z.object({
   name: z.string().min(2, "Escribe tu nombre"),
   email: z.string().email("Correo inválido"),
-  password: z.string().min(8, "La contraseña debe tener al menos 8 caracteres"),
+  password: newPasswordSchema,
 });
 
 export async function registerUser(

@@ -95,6 +95,16 @@ comprueban que `DATABASE_URL` apunte a este equipo. Los datos, el runtime y las
 credenciales se guardan en `.local/`, excluido de Git. Para los siguientes
 arranques basta con `npm.cmd run db:local` y `npm.cmd run dev` en otra terminal.
 
+### Recuperar contraseña
+
+Desde **Iniciar sesión**, elige **¿Olvidaste tu contraseña?**. Las cuentas con
+contraseña reciben por correo un enlace de un solo uso que vence en 15 minutos.
+Cambiar la contraseña cierra las sesiones anteriores de la cuenta.
+
+Aplica la migración `0030_password_reset` y configura `APP_URL` con la URL
+pública HTTPS, `RESEND_API_KEY` y `EMAIL_FROM` con un remitente de Resend.
+En desarrollo, `APP_URL` también admite HTTP en localhost.
+
 ### Scripts de base de datos
 
 | Script                | Qué hace                                      |

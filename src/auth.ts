@@ -24,6 +24,27 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   }),
   // Estrategia JWT: necesaria para el proveedor de credenciales.
   session: { strategy: "jwt" },
+  callbacks: {
+    ...authConfig.callbacks,
+    async jwt(args) {
+      const token = authConfig.callbacks.jwt(args);
+      if (typeof token.id !== "string") return null;
+
+      const currentUser = await db.query.users.findFirst({
+        columns: { sessionVersion: true },
+        where: eq(users.id, token.id),
+      });
+      if (!currentUser) return null;
+
+      if (args.user) {
+        // La versión del login por contraseña viene de la misma lectura que su hash.
+        // Si hubo un reinicio durante esa verificación, no emitas una sesión nueva.
+        const suppliedVersion = "sessionVersion" in args.user ? args.user.sessionVersion : undefined;
+        token.sessionVersion = suppliedVersion ?? currentUser.sessionVersion;
+      }
+      return (token.sessionVersion ?? 0) === currentUser.sessionVersion ? token : null;
+    },
+  },
   providers: [
     ...authConfig.providers,
     Credentials({
@@ -50,6 +71,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           name: user.name,
           email: user.email,
           image: user.image,
+          sessionVersion: user.sessionVersion,
         };
       },
     }),

@@ -38,6 +38,7 @@ export async function sendEmail(opts: {
   html: string;
   text?: string;
   idempotencyKey?: string;
+  signal?: AbortSignal;
 }): Promise<boolean> {
   const key = process.env.RESEND_API_KEY;
   const from = process.env.EMAIL_FROM;
@@ -48,6 +49,7 @@ export async function sendEmail(opts: {
   try {
     const res = await fetch(RESEND_ENDPOINT, {
       method: "POST",
+      signal: opts.signal,
       headers: {
         Authorization: `Bearer ${key}`,
         "Content-Type": "application/json",
@@ -62,7 +64,7 @@ export async function sendEmail(opts: {
       }),
     });
     if (!res.ok) {
-      console.error("[email:error]", res.status, await res.text());
+      console.error("[email:error]", res.status);
       return false;
     }
     return true;
@@ -76,11 +78,12 @@ export async function sendEmail(opts: {
 export function renderEmail(
   title: string,
   body: string,
-  link?: string | null
+  link?: string | null,
+  linkLabel = "Ver en el portal"
 ): string {
   const href = absoluteLink(link);
   const button = href
-    ? `<a href="${href}" style="display:inline-block;margin-top:18px;background:#0E6E37;color:#ffffff;text-decoration:none;padding:11px 20px;border-radius:9999px;font-weight:600;font-size:14px;">Ver en el portal</a>`
+    ? `<a href="${href}" style="display:inline-block;margin-top:18px;background:#0E6E37;color:#ffffff;text-decoration:none;padding:11px 20px;border-radius:9999px;font-weight:600;font-size:14px;">${linkLabel}</a>`
     : "";
   return `<div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:480px;margin:0 auto;padding:28px 24px;color:#15201A;">
   <h1 style="font-size:18px;line-height:1.3;margin:0 0 12px;">${title}</h1>

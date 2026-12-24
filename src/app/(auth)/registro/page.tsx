@@ -1,5 +1,7 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 
+import { auth } from "@/auth";
 import { AuthShell } from "@/components/auth-shell";
 import { InstitutionTrialTerms } from "@/components/institution-trial-terms";
 import { TenantTheme } from "@/components/brand/tenant-theme";
@@ -12,6 +14,7 @@ export default async function RegistroPage({
 }: {
   searchParams: Promise<{ next?: string; e?: string }>;
 }) {
+  if ((await auth())?.user?.id) redirect("/");
   const { next, e } = await searchParams;
   const school = e ? await getSchoolBySlug(e) : null;
   const requestedPath = safeNext(next ?? null);
