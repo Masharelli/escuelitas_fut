@@ -1,5 +1,6 @@
 "use server";
 
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { z } from "zod";
@@ -9,6 +10,7 @@ import { newPasswordSchema } from "@/lib/password";
 import {
   getPasswordResetOrigin,
   notifyPasswordReset,
+  PASSWORD_RESET_CONFIRMATION,
   requestPasswordReset,
   resetPassword,
 } from "@/lib/password-reset";
@@ -47,6 +49,13 @@ export async function saveNewPassword(
   const email = await resetPassword(token, password.data);
   if (!email) return { error: "El enlace ya no es válido. Solicita uno nuevo." };
 
+  (await cookies()).set(PASSWORD_RESET_CONFIRMATION, "1", {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/restablecer-contrasena",
+    maxAge: 5 * 60,
+  });
   after(() => notifyPasswordReset(email));
-  redirect("/login?restablecida=1");
+  redirect("/restablecer-contrasena?confirmada=1");
 }

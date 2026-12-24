@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import Link from "next/link";
 
 import { AuthShell } from "@/components/auth-shell";
 import { PrimaryLink } from "@/components/ui";
-import { canResetPassword } from "@/lib/password-reset";
+import { canResetPassword, PASSWORD_RESET_CONFIRMATION } from "@/lib/password-reset";
 import { ResetPasswordForm } from "../password-reset-forms";
 
 export const metadata: Metadata = {
@@ -12,9 +13,24 @@ export const metadata: Metadata = {
 };
 
 export default async function ResetPasswordPage({ searchParams }: {
-  searchParams: Promise<{ token?: string | string[] }>;
+  searchParams: Promise<{ token?: string | string[]; confirmada?: string }>;
 }) {
-  const { token } = await searchParams;
+  const { token, confirmada } = await searchParams;
+  if (confirmada === "1" && (await cookies()).get(PASSWORD_RESET_CONFIRMATION)?.value === "1") {
+    return (
+      <AuthShell
+        title="Contraseña actualizada"
+        subtitle="Ya puedes iniciar sesión con tu nueva contraseña."
+      >
+        <div className="flex flex-wrap items-center gap-4">
+          <span aria-hidden="true" className="grid size-11 place-items-center rounded-full bg-chalk text-2xl font-bold text-pitch">
+            ✓
+          </span>
+          <PrimaryLink href="/login">Iniciar sesión</PrimaryLink>
+        </div>
+      </AuthShell>
+    );
+  }
   const validToken = typeof token === "string" && await canResetPassword(token) ? token : null;
 
   return (

@@ -17,10 +17,10 @@ function safeNext(value?: string): string | undefined {
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string; e?: string; restablecida?: string }>;
+  searchParams: Promise<{ next?: string; e?: string }>;
 }) {
   if ((await auth())?.user?.id) redirect("/");
-  const { next, e, restablecida } = await searchParams;
+  const { next, e } = await searchParams;
   const school = e ? await getSchoolBySlug(e) : null;
   const target = safeNext(next) ?? (school ? "/padres" : undefined);
 
@@ -54,11 +54,6 @@ export default async function LoginPage({
           </>
         }
       >
-        {restablecida === "1" && (
-          <p role="status" className="mb-4 rounded-lg bg-chalk px-3 py-2 text-sm text-ink">
-            Contraseña actualizada. Inicia sesión con tu nueva contraseña.
-          </p>
-        )}
         <LoginForm next={target} />
       </AuthShell>
     </TenantTheme>

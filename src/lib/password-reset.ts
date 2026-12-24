@@ -6,6 +6,8 @@ import { db } from "@/db";
 import { passwordResets, users } from "@/db/schema";
 import { renderEmail, sendEmail } from "@/lib/email";
 
+export const PASSWORD_RESET_CONFIRMATION = "password_reset_confirmed";
+
 const lifetimeMinutes = 15;
 const resendDelay = 2 * 60_000;
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
