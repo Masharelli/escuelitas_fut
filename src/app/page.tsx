@@ -26,7 +26,7 @@ export default async function HomePage() {
     await claimStudentsByEmail(session.user.id, session.user.email);
 
     const mine = await getMyMemberships(session.user.id);
-    if (mine.length === 0) redirect("/onboarding");
+    if (mine.length === 0) redirect("/acceso-familias");
     // Enruta según el rol: admin/owner → panel; entrenador → su portal; el
     // resto (padres) → portal de padres.
     const hasAdmin = mine.some((m) => ADMIN_ROLES.includes(m.role as Role));

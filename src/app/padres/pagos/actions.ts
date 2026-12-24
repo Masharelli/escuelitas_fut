@@ -11,6 +11,7 @@ import { requireAuth } from "@/lib/tenant";
 import { getStripe } from "@/lib/stripe";
 import { billingDate } from "@/lib/billing-rules";
 import { generateMonthlyCharges } from "@/lib/recurring-billing";
+import { acceptsFamilyPayments } from "./availability";
 
 /** Verifica que el alumno sea hijo del usuario; devuelve true/false. */
 async function isGuardianOf(userId: string, studentId: string) {
@@ -44,7 +45,7 @@ export async function enableAutopay(formData: FormData) {
   const school = await db.query.schools.findFirst({
     where: eq(schools.id, student.schoolId),
   });
-  if (!school?.stripeAccountId || !school.stripeChargesEnabled) {
+  if (!acceptsFamilyPayments(school)) {
     redirect("/padres/pagos?nopay=1");
   }
 
@@ -140,7 +141,7 @@ export async function payCharge(formData: FormData) {
   const school = await db.query.schools.findFirst({
     where: eq(schools.id, charge.schoolId),
   });
-  if (!school?.stripeAccountId || !school.stripeChargesEnabled) {
+  if (!acceptsFamilyPayments(school)) {
     // La escuela aún no tiene pagos en línea activos.
     redirect("/padres/pagos?nopay=1");
   }

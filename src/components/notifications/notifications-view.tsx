@@ -36,8 +36,8 @@ function timeAgo(date: Date): string {
  * Lista de avisos del usuario. Al abrirla se marcan como leídos (limpia la
  * campana). Compartida por el portal de admin y el de padres.
  */
-export async function NotificationsView({ userId }: { userId: string }) {
-  const items = await getMyNotifications(userId);
+export async function NotificationsView({ userId, schoolIds }: { userId: string; schoolIds?: string[] }) {
+  const items = await getMyNotifications(userId, 40, schoolIds);
   const hasUnread = items.some((i) => !i.readAt);
 
   return (
@@ -48,7 +48,7 @@ export async function NotificationsView({ userId }: { userId: string }) {
         subtitle="Cuotas, pagos y resultados de tus partidos."
       />
 
-      <MarkReadOnView hasUnread={hasUnread} />
+      <MarkReadOnView key={schoolIds?.join(",") ?? "all"} hasUnread={hasUnread} schoolIds={schoolIds} />
 
       {items.length === 0 ? (
         <EmptyState

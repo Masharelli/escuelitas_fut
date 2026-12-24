@@ -1,10 +1,9 @@
-import { getGuardianMembership, getMyChildren } from "@/lib/guardians";
+import { getFamilyPortal } from "@/lib/guardians";
 import { PageHeader, EmptyState } from "@/components/ui";
 import { ChildrenGrid } from "../children-grid";
 
 export default async function MisHijosPage() {
-  const { session } = await getGuardianMembership();
-  const children = await getMyChildren(session.user.id);
+  const { children } = await getFamilyPortal();
 
   return (
     <div className="mx-auto w-full max-w-5xl">

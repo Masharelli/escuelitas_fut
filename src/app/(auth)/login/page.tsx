@@ -19,10 +19,12 @@ export default async function LoginPage({
 }: {
   searchParams: Promise<{ next?: string; e?: string }>;
 }) {
-  if ((await auth())?.user?.id) redirect("/");
   const { next, e } = await searchParams;
-  const school = e ? await getSchoolBySlug(e) : null;
-  const target = safeNext(next) ?? (school ? "/padres" : undefined);
+  const school = typeof e === "string" && e ? await getSchoolBySlug(e) : null;
+  const target = (typeof next === "string" ? safeNext(next) : undefined)
+    ?? (school ? `/acceso-familias?e=${encodeURIComponent(school.slug)}` : undefined);
+  const familyLogin = target === "/padres" || target?.startsWith("/padres/") || target?.startsWith("/acceso-familias?e=");
+  if ((await auth())?.user?.id) redirect(familyLogin && target ? target : "/");
 
   // Preserva el contexto (a dónde ir + de qué escuela) al cambiar a registro.
   const qs = new URLSearchParams();
@@ -37,7 +39,7 @@ export default async function LoginPage({
         subtitle={
           school
             ? `Entra a ${school.name}.`
-            : "Entra para administrar tu escuela o seguir a tus hijos."
+            : familyLogin ? "Usa la cuenta con la que aceptaste la invitación de tu escuela." : "Entra para administrar tu escuela o seguir a tus hijos."
         }
         backHref={school ? `/e/${school.slug}` : "/"}
         backLabel={school ? school.name : "Inicio"}
@@ -55,6 +57,11 @@ export default async function LoginPage({
         }
       >
         <LoginForm next={target} />
+        {!school && !target && (
+          <Link href="/login?next=%2Fpadres" className="mt-4 block text-center text-sm font-semibold text-pitch hover:underline">
+            Entrar al portal de padres
+          </Link>
+        )}
       </AuthShell>
     </TenantTheme>
   );

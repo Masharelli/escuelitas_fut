@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, isNotNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, isNotNull, or, sql } from "drizzle-orm";
 
 import { db } from "@/db";
 import { charges, guardianships, schools, studentDiscounts, students } from "@/db/schema";
@@ -398,7 +398,10 @@ export async function cancelPendingCharge(schoolId: string, chargeId: string) {
  * más recientes primero. Es la frontera correcta del portal de padres: ve los
  * cargos de sus propios hijos, aunque sean de escuelas distintas.
  */
-export async function getMyChildrenCharges(userId: string) {
+export async function getMyChildrenCharges(userId: string, { nextPending = false, schoolId }: {
+  nextPending?: boolean;
+  schoolId?: string;
+} = {}) {
   const links = await db.query.guardianships.findMany({
     where: eq(guardianships.userId, userId),
     columns: { studentId: true },
@@ -407,8 +410,16 @@ export async function getMyChildrenCharges(userId: string) {
   if (ids.length === 0) return [];
 
   return db.query.charges.findMany({
-    where: inArray(charges.studentId, ids),
+    where: and(
+      inArray(charges.studentId, ids),
+      schoolId ? eq(charges.schoolId, schoolId) : undefined,
+      nextPending ? eq(charges.status, "pending") : undefined,
+      nextPending ? gt(charges.amountCents, 0) : undefined,
+    ),
     with: { student: { columns: { firstName: true, lastName: true } } },
-    orderBy: [desc(charges.createdAt)],
+    orderBy: nextPending
+      ? [sql`${charges.dueDate} asc nulls last`, asc(charges.createdAt), asc(charges.id)]
+      : [desc(charges.createdAt)],
+    limit: nextPending ? 1 : undefined,
   });
 }

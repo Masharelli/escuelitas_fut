@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { switchSchool } from "./actions";
 
 export type SwitchableSchool = { id: string; name: string };
+export type SchoolSwitchAction = (data: FormData) => Promise<void>;
 
 /**
  * Selector de escuela activa para usuarios que pertenecen a varias. Al cambiar
@@ -15,26 +16,31 @@ export type SwitchableSchool = { id: string; name: string };
 export function SchoolSwitcher({
   schools,
   activeId,
+  action = switchSchool,
+  compact = false,
 }: {
   schools: SwitchableSchool[];
   activeId: string;
+  action?: SchoolSwitchAction;
+  compact?: boolean;
 }) {
   const pathname = usePathname();
   const id = useId();
 
   return (
-    <form action={switchSchool} className="mt-3">
+    <form action={action} className={compact ? "w-full min-w-0" : "mt-3"}>
       <input type="hidden" name="next" value={pathname} />
       <label className="sr-only" htmlFor={id}>
         Cambiar de escuela
       </label>
       <div className="relative">
         <select
+          key={activeId}
           id={id}
           name="schoolId"
           defaultValue={activeId}
           onChange={(e) => e.currentTarget.form?.requestSubmit()}
-          className="md-field min-h-12 appearance-none pr-8 text-sm font-medium text-ellipsis"
+          className={`md-field appearance-none pr-8 text-sm font-medium text-ellipsis ${compact ? "min-h-11 py-1.5" : "min-h-12"}`}
         >
           {schools.map((s) => (
             <option key={s.id} value={s.id}>

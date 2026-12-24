@@ -1,237 +1,270 @@
-import { getGuardianMembership, getMyChildren, getMyChildrenAutopay } from "@/lib/guardians";
+import Link from "next/link";
+
+import { PortalIcon } from "@/components/portal/portal-icon";
+import { SubmitButton } from "@/components/submit-button";
+import { EmptyState } from "@/components/ui";
 import {
-  getMyChildrenCharges,
-  formatMoney,
-  periodLabel,
-  formatDueDate,
-  isOverdue,
   CHARGE_STATUS_LABELS,
+  formatDueDate,
+  formatMoney,
+  getMyChildrenCharges,
+  isOverdue,
+  periodLabel,
 } from "@/lib/billing";
-import { confirmCheckoutForUser, confirmAutopaySetup } from "@/lib/stripe";
-import { PageHeader, EmptyState } from "@/components/ui";
-import { payCharge, enableAutopay, disableAutopay } from "./actions";
+import { billingDate } from "@/lib/billing-rules";
+import { getFamilyPortal, getMyChildrenAutopay, type getMyChildren } from "@/lib/guardians";
+import { confirmAutopaySetup, confirmCheckoutForUser } from "@/lib/stripe";
+import { disableAutopay, enableAutopay, payCharge } from "./actions";
+import { acceptsFamilyPayments } from "./availability";
 
-export default async function PadresPagosPage({
-  searchParams,
-}: {
-  searchParams: Promise<{
-    confirm?: string;
-    nopay?: string;
-    autopay?: string;
-    s?: string;
-  }>;
+type FamilyChild = Awaited<ReturnType<typeof getMyChildren>>[number];
+type FamilyCharge = Awaited<ReturnType<typeof getMyChildrenCharges>>[number];
+type PaymentSearchParams = {
+  confirm?: string;
+  nopay?: string;
+  autopay?: string;
+  s?: string;
+  hijo?: string;
+};
+
+export default async function PadresPagosPage({ searchParams }: {
+  searchParams: Promise<PaymentSearchParams>;
 }) {
-  const { confirm, nopay, autopay: autopaySession, s } = await searchParams;
-  const { session } = await getGuardianMembership();
+  const { confirm, nopay, autopay: autopaySession, s, hijo } = await searchParams;
+  const { session, school, children } = await getFamilyPortal();
+  const userId = session.user.id;
 
-  // Al volver del pago, confirma la sesión y marca el cargo (sin depender del webhook).
-  let justPaid = false;
-  if (confirm) {
-    justPaid = await confirmCheckoutForUser(session.user.id, confirm);
-  }
-  // Al volver de guardar tarjeta, activa el pago automático.
-  let autopayActivated = false;
-  if (autopaySession && s) {
-    autopayActivated = await confirmAutopaySetup(session.user.id, s, autopaySession);
-  }
+  const justPaid = typeof confirm === "string" && Boolean(process.env.STRIPE_SECRET_KEY)
+    && await confirmCheckoutForUser(userId, confirm);
+  const autopayActivated = typeof autopaySession === "string" && typeof s === "string"
+    && Boolean(process.env.STRIPE_SECRET_KEY) && await confirmAutopaySetup(userId, s, autopaySession);
 
-  const [charges, children, autopayMap] = await Promise.all([
-    getMyChildrenCharges(session.user.id),
-    getMyChildren(session.user.id),
-    getMyChildrenAutopay(session.user.id),
+  const [charges, autopayMap] = await Promise.all([
+    getMyChildrenCharges(userId, { schoolId: school?.id }),
+    getMyChildrenAutopay(userId),
   ]);
-  const pending = charges.filter((c) => c.status === "pending");
-  const history = charges.filter((c) => c.status !== "pending");
-  const pendingSum = pending.reduce((s, c) => s + c.amountCents, 0);
+  const selected = children.find((child) => child.id === hijo);
+  const kids = selected ? [selected] : children;
+  const schoolsById = new Map(children.map((child) => [child.schoolId, child.tenant]));
+  const visibleCharges = selected ? charges.filter((charge) => charge.studentId === selected.id) : charges;
+  const pending = visibleCharges.filter(isOutstanding).sort(compareDueDates);
+  const history = visibleCharges.filter((charge) => !isOutstanding(charge));
+  const totals = new Map<string, number>();
+  for (const charge of pending) {
+    totals.set(charge.currency, (totals.get(charge.currency) ?? 0) + charge.amountCents);
+  }
+  const autopayChildren = kids.filter((child) =>
+    acceptsFamilyPayments(child.tenant) || autopayMap.get(child.id) === "active",
+  );
 
   return (
-    <div className="mx-auto w-full max-w-3xl">
-      <PageHeader
-        eyebrow="Pagos"
-        title="Pagos"
-        subtitle={
-          pending.length
-            ? `Tienes ${pending.length} cargo${pending.length === 1 ? "" : "s"} por pagar · ${formatMoney(pendingSum)}.`
-            : "Aquí verás las cuotas y cobros de tus hijos."
-        }
-      />
+    <div className="mx-auto w-full max-w-4xl space-y-5 sm:space-y-6">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <h1 className="font-display text-4xl font-extrabold leading-tight tracking-tight">Pagos</h1>
+        {children.length > 1 && (
+          <nav aria-label="Filtrar pagos por hijo" className="flex min-w-0 flex-wrap gap-2">
+            <ChildFilter href="/padres/pagos" active={!selected}>Todos los hijos</ChildFilter>
+            {children.map((child) => (
+              <ChildFilter key={child.id} href={`/padres/pagos?hijo=${encodeURIComponent(child.id)}`} active={child.id === selected?.id}>
+                {child.firstName} {child.lastName}
+              </ChildFilter>
+            ))}
+          </nav>
+        )}
+      </header>
 
       {justPaid && (
-        <div className="mb-5 rounded-2xl border border-pitch/30 bg-pitch/[0.06] p-4 text-sm text-ink">
-          ¡Pago recibido! Gracias. 🎉
-        </div>
+        <p role="status" className="rounded-2xl border border-pitch/30 bg-primary-container px-4 py-3 text-sm font-medium text-on-primary-container">
+          Pago recibido. Ya aparece en tu historial.
+        </p>
       )}
       {autopayActivated && (
-        <div className="mb-5 rounded-2xl border border-pitch/30 bg-pitch/[0.06] p-4 text-sm text-ink">
-          Pago automático activado ✓ La mensualidad se cobrará sola a tu tarjeta.
-        </div>
+        <p role="status" className="rounded-2xl border border-pitch/30 bg-primary-container px-4 py-3 text-sm font-medium text-on-primary-container">
+          Pago automático activado. La tarjeta quedó guardada para las próximas mensualidades.
+        </p>
       )}
       {nopay && (
-        <div className="mb-5 rounded-2xl border border-tangerine/30 bg-tangerine/[0.07] p-4 text-sm text-ink-soft">
-          Esta escuela aún no tiene activado el pago en línea. Te indicará cómo
-          realizar el pago.
-        </div>
+        <p role="status" className="rounded-2xl border border-tertiary-container bg-tertiary-container/40 px-4 py-3 text-sm text-on-tertiary-container">
+          El pago en línea no está disponible para esta escuela. Busca «Cómo pagar» en la cuota para consultar su contacto.
+        </p>
       )}
 
-      {children.length > 0 && (
-        <section className="mb-8">
-          <h2 className="mb-1 font-display text-lg font-bold">Pago automático</h2>
-          <p className="mb-3 text-sm text-ink-soft">
-            Guarda una tarjeta para intentar el pago automático al vencer la mensualidad. Si la cuota no tiene vencimiento, se intenta desde el día de generación.
-          </p>
-          <ul className="space-y-2">
-            {children.map((c) => {
-              const active = autopayMap.get(c.id) === "active";
-              return (
-                <li
-                  key={c.id}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-ink/10 bg-white/80 px-4 py-3 shadow-sm"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate font-semibold text-ink">
-                      {c.firstName} {c.lastName}
-                    </p>
-                    <p className="text-xs text-ink-soft">
-                      {active ? "Pago automático activo" : "Sin pago automático"}
-                    </p>
-                  </div>
-                  <form action={active ? disableAutopay : enableAutopay} className="shrink-0">
-                    <input type="hidden" name="studentId" value={c.id} />
-                    <button
-                      type="submit"
-                      className={`rounded-full px-4 py-2 text-sm font-semibold transition ${
-                        active
-                          ? "border border-ink/15 text-ink-soft hover:text-ink"
-                          : "bg-pitch text-chalk hover:bg-pitch-deep"
-                      }`}
-                    >
-                      {active ? "Desactivar" : "Activar"}
-                    </button>
-                  </form>
-                </li>
-              );
-            })}
+      {visibleCharges.length > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-pitch/15 bg-primary-container px-4 py-4 text-on-primary-container sm:px-5">
+          <div>
+            <h2 className="font-display text-xl font-extrabold tracking-tight">{pending.length ? "Total por pagar" : "Sin pagos pendientes"}</h2>
+            {pending.length > 0 && (
+              <p className="text-sm">{pending.length} {pending.length === 1 ? "cargo pendiente" : "cargos pendientes"}</p>
+            )}
+          </div>
+          {totals.size > 0 && (
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 font-display text-3xl font-extrabold tracking-tight">
+              {[...totals].map(([currency, amount]) => (
+                <span key={currency}>{formatMoney(amount, currency)}{totals.size > 1 && <span className="ml-1 text-sm">{currency}</span>}</span>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : (
+        <EmptyState
+          icon={<PortalIcon icon="payments" />}
+          title={selected ? `Sin cargos de ${selected.firstName}` : "Sin cargos por ahora"}
+          description="Cuando la escuela genere cuotas o cobros, aparecerán aquí."
+        />
+      )}
+
+      {pending.length > 0 && (
+        <section aria-labelledby="cargos-por-pagar" className="space-y-3">
+          <h2 id="cargos-por-pagar" className="font-display text-2xl font-extrabold tracking-tight">Por pagar</h2>
+          <ul className="space-y-3">
+            {pending.map((charge) => (
+              <ChargeRow key={charge.id} charge={charge} school={schoolsById.get(charge.schoolId)} pending />
+            ))}
           </ul>
         </section>
       )}
 
-      {charges.length === 0 ? (
-        <EmptyState
-          title="Sin cargos por ahora"
-          description="Cuando tu escuela genere cuotas o cobros, aparecerán aquí."
-        />
-      ) : (
-        <>
-          {pending.length > 0 && (
-            <section className="mb-8">
-              <h2 className="mb-3 font-display text-lg font-bold">Por pagar</h2>
-              <ul className="space-y-2">
-                {pending.map((c) => (
-                  <ChargeRow key={c.id} charge={c} highlight payable />
-                ))}
-              </ul>
-            </section>
-          )}
+      {history.length > 0 && (
+        <details open={justPaid || undefined} className="rounded-2xl border border-outline-variant bg-surface">
+          <summary className="min-h-12 cursor-pointer rounded-2xl px-4 py-3 font-display text-lg font-extrabold sm:px-5">
+            Historial de pagos <span className="ml-1 font-sans text-xs font-medium text-ink-soft">({history.length})</span>
+          </summary>
+          <ul className="space-y-2 border-t border-outline-variant px-3 py-3 sm:px-4">
+            {history.map((charge) => (
+              <ChargeRow key={charge.id} charge={charge} school={schoolsById.get(charge.schoolId)} />
+            ))}
+          </ul>
+        </details>
+      )}
 
-          {history.length > 0 && (
-            <section>
-              <h2 className="mb-3 font-display text-lg font-bold">Historial</h2>
-              <ul className="space-y-2">
-                {history.map((c) => (
-                  <ChargeRow key={c.id} charge={c} />
-                ))}
-              </ul>
-            </section>
-          )}
-        </>
+      {autopayChildren.length > 0 && (
+        <details open={autopayActivated || undefined} className="rounded-2xl border border-outline-variant bg-surface">
+          <summary className="min-h-12 cursor-pointer rounded-2xl px-4 py-3 font-display text-lg font-extrabold sm:px-5">
+            Pago automático
+          </summary>
+          <div className="space-y-3 border-t border-outline-variant px-4 py-4 sm:px-5">
+            <p className="text-sm text-ink-soft">
+              Guarda una tarjeta para cobrar la mensualidad al vencer. Si la cuota no tiene vencimiento, el intento se hace al generarla.
+            </p>
+            <ul className="divide-y divide-outline-variant">
+              {autopayChildren.map((child) => {
+                const active = autopayMap.get(child.id) === "active";
+                return (
+                  <li key={child.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                    <div>
+                      <p className="text-sm font-semibold">{child.firstName} {child.lastName}</p>
+                      <p className="text-xs text-ink-soft">{child.tenant?.name} · {active ? "Activo" : "Sin tarjeta guardada"}</p>
+                    </div>
+                    <form action={active ? disableAutopay : enableAutopay}>
+                      <input type="hidden" name="studentId" value={child.id} />
+                      <SubmitButton inline>{active ? "Desactivar" : "Activar"}</SubmitButton>
+                    </form>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        </details>
       )}
     </div>
   );
 }
 
-type ChargeRowData = {
-  id: string;
-  description: string;
-  amountCents: number;
-  currency: string;
-  periodMonth: string | null;
-  dueDate: string | null;
-  status: string;
-  student: { firstName: string; lastName: string };
-};
+function isOutstanding(charge: FamilyCharge) {
+  return charge.status === "pending" && charge.amountCents > 0;
+}
 
-function ChargeRow({
-  charge,
-  highlight = false,
-  payable = false,
-}: {
-  charge: ChargeRowData;
-  highlight?: boolean;
-  payable?: boolean;
+function compareDueDates(a: FamilyCharge, b: FamilyCharge) {
+  if (a.dueDate !== b.dueDate) {
+    if (!a.dueDate) return 1;
+    if (!b.dueDate) return -1;
+    return a.dueDate.localeCompare(b.dueDate);
+  }
+  return a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id);
+}
+
+function ChildFilter({ href, active, children }: { href: string; active: boolean; children: React.ReactNode }) {
+  return (
+    <Link href={href} aria-current={active ? "page" : undefined}
+      className={`inline-flex min-h-10 items-center rounded-xl border px-3 py-1.5 text-sm font-semibold ${active ? "border-pitch/40 bg-primary-container text-on-primary-container" : "border-outline-variant bg-surface text-ink-soft hover:border-pitch/40"}`}>
+      {children}
+    </Link>
+  );
+}
+
+function ChargeRow({ charge, school, pending = false }: {
+  charge: FamilyCharge;
+  school?: FamilyChild["tenant"];
+  pending?: boolean;
 }) {
   const overdue = isOverdue(charge);
+  const online = acceptsFamilyPayments(school);
+  const amount = formatMoney(charge.amountCents, charge.currency);
   return (
-    <li
-      className={`flex flex-col gap-3 rounded-xl border px-4 py-3 shadow-sm sm:flex-row sm:items-center sm:justify-between ${
-        overdue
-          ? "border-red-200 bg-red-50/60"
-          : highlight
-            ? "border-tangerine/30 bg-tangerine/[0.05]"
-            : "border-ink/10 bg-white/80"
-      }`}
-    >
-      <div className="min-w-0">
-        <p className="truncate font-semibold text-ink">{charge.description}</p>
-        <p className="truncate text-xs text-ink-soft">
-          {charge.student.firstName} {charge.student.lastName}
-          {charge.periodMonth ? ` · ${periodLabel(charge.periodMonth)}` : ""}
-          {charge.status === "pending" && charge.dueDate
-            ? ` · ${overdue ? "Venció" : "Vence"} el ${formatDueDate(charge.dueDate)}`
-            : ""}
-        </p>
-      </div>
-      <div className="flex w-full items-center justify-between gap-3 sm:w-auto sm:justify-end">
-        <div className="flex flex-col items-start gap-1 sm:items-end">
-          <span className="font-display font-bold text-ink">
-            {formatMoney(charge.amountCents, charge.currency)}
-          </span>
-          {overdue ? (
-            <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-medium text-red-700">
-              Vencido
-            </span>
-          ) : (
-            <StatusBadge status={charge.status} />
+    <li id={`cuota-${charge.id}`} className={`scroll-mt-20 rounded-2xl border bg-surface p-3.5 target:ring-2 target:ring-pitch sm:p-4 ${pending && overdue ? "border-red-200 border-l-[3px] border-l-red-500" : "border-outline-variant"}`}>
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
+        <div className="min-w-0 flex-1 basis-40">
+          <h3 className="font-display text-lg font-extrabold leading-tight">{charge.description}</h3>
+          <p className="mt-1 text-xs leading-relaxed text-ink-soft">
+            {charge.student.firstName} {charge.student.lastName}
+            {school && ` · ${school.name}`}
+            {charge.periodMonth && ` · ${periodLabel(charge.periodMonth)}`}
+          </p>
+          {pending && charge.dueDate && (
+            <p className={`mt-0.5 text-xs font-medium ${overdue ? "text-red-800" : "text-ink-soft"}`}>
+              {overdue ? "Venció" : "Vence"} el {formatDueDate(charge.dueDate)}
+            </p>
+          )}
+          {!pending && charge.paidAt && charge.status === "paid" && (
+            <p className="mt-0.5 text-xs text-ink-soft">Pago registrado el {formatDueDate(billingDate(charge.paidAt))}</p>
           )}
         </div>
-        {payable && (
-          <form action={payCharge}>
-            <input type="hidden" name="chargeId" value={charge.id} />
-            <button
-              type="submit"
-              className="rounded-full bg-pitch px-4 py-2 text-sm font-semibold text-chalk transition hover:bg-pitch-deep"
-            >
-              Pagar
-            </button>
-          </form>
-        )}
+        <div className="flex flex-wrap items-center gap-1.5 sm:flex-col sm:items-end">
+          <p className="font-display text-xl font-extrabold leading-none tracking-tight">{amount}</p>
+          <StatusBadge status={charge.status} overdue={pending && overdue} zero={charge.amountCents <= 0} />
+        </div>
       </div>
+      {pending && (online ? (
+        <form action={payCharge} className="mt-3">
+          <input type="hidden" name="chargeId" value={charge.id} />
+          <SubmitButton inline>Pagar cuota</SubmitButton>
+        </form>
+      ) : <OfflinePayment school={school} />)}
     </li>
   );
 }
 
-function StatusBadge({ status }: { status: string }) {
+function OfflinePayment({ school }: { school?: FamilyChild["tenant"] }) {
+  const phone = school?.phone?.replace(/[^+\d]/g, "");
+  const email = school?.email?.trim();
+
+  return (
+    <details className="mt-3">
+      <summary className="flex min-h-11 w-fit cursor-pointer items-center rounded-xl border border-outline-variant bg-surface px-3 text-sm font-semibold text-pitch hover:bg-surface-container">
+        Cómo pagar
+      </summary>
+      <div className="mt-2 space-y-1 rounded-xl bg-surface-container px-3 py-2.5 text-sm text-ink-soft">
+        <p>Coordina el pago directamente con {school?.name ?? "tu escuela"}.</p>
+        {phone && /^\+?\d{7,15}$/.test(phone) && (
+          <p>Teléfono <a href={`tel:${phone}`} className="font-semibold text-pitch underline">{school?.phone}</a></p>
+        )}
+        {email && /^[^\s@?&#]+@[^\s@?&#]+\.[^\s@?&#]+$/.test(email) && (
+          <p>Correo <a href={`mailto:${encodeURIComponent(email).replace("%40", "@")}`} className="font-semibold text-pitch underline">{email}</a></p>
+        )}
+      </div>
+    </details>
+  );
+}
+
+function StatusBadge({ status, overdue, zero }: { status: string; overdue: boolean; zero: boolean }) {
   const styles: Record<string, string> = {
-    pending: "bg-tangerine/15 text-tangerine",
-    paid: "bg-pitch/15 text-pitch",
-    failed: "bg-red-100 text-red-700",
-    canceled: "bg-ink/10 text-ink-soft",
-    refunded: "bg-ink/10 text-ink-soft",
+    pending: "bg-tertiary-container text-on-tertiary-container",
+    paid: "bg-primary-container text-on-primary-container",
+    failed: "bg-red-100 text-red-800",
   };
   return (
-    <span
-      className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${styles[status] ?? "bg-ink/10 text-ink-soft"}`}
-    >
-      {CHARGE_STATUS_LABELS[status] ?? status}
+    <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${overdue ? "bg-red-100 text-red-800" : styles[status] ?? "bg-surface-container text-ink-soft"}`}>
+      {overdue ? "Vencido" : status === "pending" && zero ? "Sin importe por pagar" : CHARGE_STATUS_LABELS[status] ?? status}
     </span>
   );
 }

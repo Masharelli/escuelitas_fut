@@ -16,6 +16,6 @@ export async function respondCallup(formData: FormData) {
   if (callupId && (rsvp === "yes" || rsvp === "no")) {
     await respondToCallup(session.user.id, callupId, rsvp);
   }
-  revalidatePath("/padres/partidos");
-  revalidatePath("/padres/entrenamientos");
+  revalidatePath("/padres");
+  revalidatePath("/padres/agenda");
 }

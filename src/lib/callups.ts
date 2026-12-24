@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
 import { db } from "@/db";
 import { assertStudentRoster } from "@/lib/roster";
@@ -196,29 +196,6 @@ export function summarizeRsvp(rows: { rsvp: string }[]) {
     else out.pending++;
   }
   return out;
-}
-
-/**
- * Convocatorias de los hijos del usuario (para el portal de padres), con el
- * partido o la sesión a la que pertenecen. La página filtra por tipo.
- */
-export async function getMyChildrenCallups(userId: string) {
-  const links = await db.query.guardianships.findMany({
-    where: eq(guardianships.userId, userId),
-    columns: { studentId: true },
-  });
-  const studentIds = links.map((l) => l.studentId);
-  if (studentIds.length === 0) return [];
-
-  return db.query.callups.findMany({
-    where: inArray(callups.studentId, studentIds),
-    with: {
-      student: { columns: { id: true, firstName: true, lastName: true } },
-      match: { with: { team: true } },
-      session: { with: { team: true } },
-    },
-    orderBy: [desc(callups.createdAt)],
-  });
 }
 
 /**

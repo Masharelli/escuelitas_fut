@@ -121,25 +121,30 @@ export async function notifyStudentGuardians(
 // Lectura (portal)
 // ---------------------------------------------------------------------------
 
-export async function getMyNotifications(userId: string, limit = 40) {
+function notificationScope(userId: string, schoolIds?: string[]) {
+  const schools = schoolIds?.length ? inArray(notifications.schoolId, schoolIds) : sql`false`;
+  return and(eq(notifications.userId, userId), schoolIds ? schools : undefined);
+}
+
+export async function getMyNotifications(userId: string, limit = 40, schoolIds?: string[]) {
   return db.query.notifications.findMany({
-    where: eq(notifications.userId, userId),
+    where: notificationScope(userId, schoolIds),
     orderBy: [desc(notifications.createdAt)],
     limit,
   });
 }
 
-export async function getUnreadCount(userId: string): Promise<number> {
+export async function getUnreadCount(userId: string, schoolIds?: string[]): Promise<number> {
   const rows = await db
     .select({ n: sql<number>`count(*)::int` })
     .from(notifications)
-    .where(and(eq(notifications.userId, userId), isNull(notifications.readAt)));
+    .where(and(notificationScope(userId, schoolIds), isNull(notifications.readAt)));
   return rows[0]?.n ?? 0;
 }
 
-export async function markAllNotificationsRead(userId: string): Promise<void> {
+export async function markAllNotificationsRead(userId: string, schoolIds?: string[]): Promise<void> {
   await db
     .update(notifications)
     .set({ readAt: new Date() })
-    .where(and(eq(notifications.userId, userId), isNull(notifications.readAt)));
+    .where(and(notificationScope(userId, schoolIds), isNull(notifications.readAt)));
 }

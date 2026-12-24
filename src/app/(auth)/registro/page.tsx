@@ -18,7 +18,7 @@ export default async function RegistroPage({
   const { next, e } = await searchParams;
   const school = e ? await getSchoolBySlug(e) : null;
   const requestedPath = safeNext(next ?? null);
-  const target = requestedPath === "/" ? (school ? "/padres" : undefined) : requestedPath;
+  const target = requestedPath === "/" ? (school ? `/acceso-familias?e=${encodeURIComponent(school.slug)}` : undefined) : requestedPath;
   const destination = target ?? "/onboarding";
   const institutional = !school && destination === "/onboarding";
 

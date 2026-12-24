@@ -512,10 +512,10 @@ try {
 
     const { createSchool } = await import("@/app/onboarding/actions");
     const { initializeInstitutionCheckout } = await import("@/app/onboarding/pago/actions");
-    const { getGuardianMembership } = await import("@/lib/guardians");
+    const { getFamilyPortal } = await import("@/lib/guardians");
     const [newOwner] = await tx.insert(schema.users).values({ email: `${id()}@example.invalid` }).returning();
     actor(newOwner);
-    await assert.rejects(getGuardianMembership(), (error) => error?.digest?.includes("/acceso-familias"));
+    await assert.rejects(getFamilyPortal(), (error) => error?.digest?.includes("/acceso-familias"));
 
     const schoolForm = form({ name: `Alta institucional ${id()}` });
     const checkouts = [];

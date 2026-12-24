@@ -5,6 +5,7 @@ import { MobileNav } from "@/components/portal/mobile-nav";
 import { PortalNav, type NavItem } from "@/components/portal/portal-nav";
 import {
   SchoolSwitcher,
+  type SchoolSwitchAction,
   type SwitchableSchool,
 } from "@/components/portal/school-switcher";
 
@@ -18,6 +19,7 @@ export function PortalShell({
   bottomNav,
   schools,
   activeSchoolId,
+  schoolSwitchAction,
   notifications,
   className = "",
   children,
@@ -30,6 +32,7 @@ export function PortalShell({
   /** Escuelas entre las que puede cambiar el usuario en este portal. */
   schools?: SwitchableSchool[];
   activeSchoolId?: string;
+  schoolSwitchAction?: SchoolSwitchAction;
   /** Campana de avisos: ruta de la lista y número de no leídos. */
   notifications?: { href: string; unread: number };
   className?: string;
@@ -48,13 +51,15 @@ export function PortalShell({
         <div className="mt-4 flex shrink-0 items-center gap-3 rounded-2xl bg-surface px-3 py-3">
           <SchoolAvatar name={schoolName} />
           <div className="min-w-0 flex-1">
-            <p className="line-clamp-2 text-sm leading-tight font-semibold text-ink" title={schoolName}>{schoolName}</p>
-            <p className="mt-0.5 text-xs font-medium text-ink-soft">{portalLabel}</p>
+            <p className="line-clamp-2 text-sm leading-tight font-semibold text-ink" title={canSwitch && schoolSwitchAction ? undefined : schoolName}>
+              {canSwitch && schoolSwitchAction ? portalLabel : schoolName}
+            </p>
+            {!(canSwitch && schoolSwitchAction) && <p className="mt-0.5 text-xs font-medium text-ink-soft">{portalLabel}</p>}
           </div>
         </div>
 
         {canSwitch && (
-          <SchoolSwitcher schools={schools} activeId={activeSchoolId} />
+          <SchoolSwitcher schools={schools} activeId={activeSchoolId} action={schoolSwitchAction} />
         )}
 
         <div className="mt-4 min-h-0 flex-1 overflow-y-auto overscroll-contain py-1">
@@ -82,6 +87,7 @@ export function PortalShell({
           nav={nav}
           schools={schools}
           activeSchoolId={activeSchoolId}
+          schoolSwitchAction={schoolSwitchAction}
           notifications={notifications}
         />
 

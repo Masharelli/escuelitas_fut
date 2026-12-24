@@ -8,6 +8,7 @@ import { NotificationBell } from "@/components/portal/notification-bell";
 import { PortalNav, type NavItem } from "@/components/portal/portal-nav";
 import {
   SchoolSwitcher,
+  type SchoolSwitchAction,
   type SwitchableSchool,
 } from "@/components/portal/school-switcher";
 
@@ -18,6 +19,7 @@ export function MobileNav({
   nav,
   schools,
   activeSchoolId,
+  schoolSwitchAction,
   notifications,
 }: {
   schoolName: string;
@@ -26,6 +28,7 @@ export function MobileNav({
   nav: NavItem[];
   schools?: SwitchableSchool[];
   activeSchoolId?: string;
+  schoolSwitchAction?: SchoolSwitchAction;
   notifications?: { href: string; unread: number };
 }) {
   const [open, setOpen] = useState(false);
@@ -60,8 +63,14 @@ export function MobileNav({
           </svg>
         </button>
         <div className="min-w-0 flex-1">
-          <p className="line-clamp-2 text-base font-bold leading-tight" title={schoolName}>{schoolName}</p>
-          <p className="mt-0.5 text-xs leading-tight text-ink-soft">{portalLabel}</p>
+          {canSwitch && schoolSwitchAction ? (
+            <SchoolSwitcher schools={schools} activeId={activeSchoolId} action={schoolSwitchAction} compact />
+          ) : (
+            <>
+              <p className="line-clamp-2 text-base font-bold leading-tight" title={schoolName}>{schoolName}</p>
+              <p className="mt-0.5 text-xs leading-tight text-ink-soft">{portalLabel}</p>
+            </>
+          )}
         </div>
         {notifications && (
           <NotificationBell href={notifications.href} unread={notifications.unread} />
@@ -98,7 +107,7 @@ export function MobileNav({
               <p className="text-sm font-semibold">{schoolName}</p>
               <p className="mt-0.5 text-xs text-ink-soft">{portalLabel}</p>
             </div>
-            {canSwitch && <SchoolSwitcher schools={schools} activeId={activeSchoolId} />}
+            {canSwitch && !schoolSwitchAction && <SchoolSwitcher schools={schools} activeId={activeSchoolId} />}
 
             <div
               className="mt-3"

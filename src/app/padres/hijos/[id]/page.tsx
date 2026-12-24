@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { getGuardianMembership, getMyChild } from "@/lib/guardians";
+import { getFamilyPortal } from "@/lib/guardians";
 import { Card, PageHeader } from "@/components/ui";
 import { StudentDetail } from "@/components/student-detail";
 import { StudentStats } from "@/components/student-stats";
@@ -14,9 +14,8 @@ export default async function HijoDetallePage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const { session } = await getGuardianMembership();
-
-  const child = await getMyChild(session.user.id, id);
+  const { children } = await getFamilyPortal();
+  const child = children.find((candidate) => candidate.id === id);
   if (!child) notFound();
   const [stats, discounts] = await Promise.all([
     getStudentStats(child.schoolId, child.id),

@@ -1,15 +1,14 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { cache } from "react";
 
 import { db } from "@/db";
-import { getActiveMembership, requireAuth } from "@/lib/tenant";
+import { getMyMemberships, requireAuth } from "@/lib/tenant";
 import {
   students,
   guardianships,
   memberships,
-  matches,
-  tournaments,
-  trainingSessions,
   autopay,
   users,
 } from "@/db/schema";
@@ -50,10 +49,51 @@ export async function claimStudentsByEmail(
   }
 }
 
-export const getGuardianMembership = cache(async () => {
+export const FAMILY_SCHOOL_COOKIE = "family_school";
+export const ALL_FAMILY_SCHOOLS = "all";
+
+export async function setFamilySchool(schoolId: string) {
+  (await cookies()).set(FAMILY_SCHOOL_COOKIE, schoolId, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/padres",
+    maxAge: 60 * 60 * 24 * 365,
+  });
+}
+
+export const getFamilyAccount = cache(async () => {
   const session = await requireAuth();
   await claimStudentsByEmail(session.user.id, session.user.email);
-  return getActiveMembership("/acceso-familias");
+  const [children, memberships] = await Promise.all([
+    getMyChildren(session.user.id),
+    getMyMemberships(session.user.id),
+  ]);
+  const schoolNames = new Map<string, string>();
+  for (const child of children) {
+    schoolNames.set(child.schoolId, child.tenant.name);
+  }
+  for (const member of memberships) {
+    if (member.role === "parent") schoolNames.set(member.schoolId, member.school.name);
+  }
+  const schools = [...schoolNames].map(([id, name]) => ({ id, name }))
+    .sort((a, b) => a.name.localeCompare(b.name, "es-MX"));
+  return { session, children, schools };
+});
+
+export const getFamilyPortal = cache(async () => {
+  const account = await getFamilyAccount();
+  if (!account.schools.length) redirect("/acceso-familias");
+
+  const selection = (await cookies()).get(FAMILY_SCHOOL_COOKIE)?.value;
+  const school = account.schools.find((candidate) => candidate.id === selection);
+  return {
+    session: account.session,
+    schools: account.schools,
+    children: school ? account.children.filter((child) => child.schoolId === school.id) : account.children,
+    school,
+    schoolIds: school ? [school.id] : account.schools.map((candidate) => candidate.id),
+  };
 });
 
 /** Hijos vinculados al usuario, con su categoría, equipo y escuela. */
@@ -65,89 +105,6 @@ export async function getMyChildren(userId: string) {
     },
   });
   return rows.map((r) => r.student);
-}
-
-/**
- * Partidos de los equipos de los hijos del usuario (más recientes primero).
- * Frontera correcta del portal de padres: solo ve partidos de los equipos
- * donde juegan sus hijos.
- */
-export async function getMyChildrenMatches(userId: string) {
-  const links = await db.query.guardianships.findMany({
-    where: eq(guardianships.userId, userId),
-    with: { student: { columns: { teamId: true } } },
-  });
-  const teamIds = [
-    ...new Set(
-      links.map((l) => l.student.teamId).filter((id): id is string => !!id)
-    ),
-  ];
-  if (teamIds.length === 0) return [];
-
-  return db.query.matches.findMany({
-    where: inArray(matches.teamId, teamIds),
-    with: { team: true },
-    orderBy: [desc(matches.kickoffAt)],
-  });
-}
-
-/**
- * Entrenamientos / eventos de los equipos de los hijos del usuario (más
- * recientes primero). Misma frontera que los partidos: solo ve sesiones de los
- * equipos donde juegan sus hijos.
- */
-export async function getMyChildrenSessions(userId: string) {
-  const links = await db.query.guardianships.findMany({
-    where: eq(guardianships.userId, userId),
-    with: { student: { columns: { teamId: true } } },
-  });
-  const teamIds = [
-    ...new Set(
-      links.map((l) => l.student.teamId).filter((id): id is string => !!id)
-    ),
-  ];
-  if (teamIds.length === 0) return [];
-
-  return db.query.trainingSessions.findMany({
-    where: inArray(trainingSessions.teamId, teamIds),
-    with: { team: true },
-    orderBy: [desc(trainingSessions.startsAt)],
-  });
-}
-
-/**
- * Torneos (con su tabla de posiciones) en los que juegan los equipos de los
- * hijos del usuario. Para mostrar la tabla a los padres en modo lectura.
- */
-export async function getMyChildrenTournaments(userId: string) {
-  const links = await db.query.guardianships.findMany({
-    where: eq(guardianships.userId, userId),
-    with: { student: { columns: { teamId: true } } },
-  });
-  const teamIds = [
-    ...new Set(
-      links.map((l) => l.student.teamId).filter((id): id is string => !!id)
-    ),
-  ];
-  if (teamIds.length === 0) return [];
-
-  const teamMatches = await db.query.matches.findMany({
-    where: inArray(matches.teamId, teamIds),
-    columns: { tournamentId: true },
-  });
-  const tournamentIds = [
-    ...new Set(
-      teamMatches
-        .map((m) => m.tournamentId)
-        .filter((id): id is string => !!id)
-    ),
-  ];
-  if (tournamentIds.length === 0) return [];
-
-  return db.query.tournaments.findMany({
-    where: inArray(tournaments.id, tournamentIds),
-    with: { standings: true },
-  });
 }
 
 /** Estado de pago automático por hijo: Map studentId → status. */
