@@ -1,4 +1,4 @@
-import { and, desc, inArray, isNotNull } from "drizzle-orm";
+import { and, desc, gte, inArray, isNotNull, lt, or, type SQL } from "drizzle-orm";
 
 import { db } from "@/db";
 import { callups, matches, tournaments, trainingSessions } from "@/db/schema";
@@ -7,38 +7,123 @@ import type { getMyChildren } from "@/lib/guardians";
 type Child = Awaited<ReturnType<typeof getMyChildren>>[number];
 export type AgendaFilter = "todos" | "partidos" | "entrenamientos";
 
-export async function getFamilyAgenda(children: Child[], filter: AgendaFilter) {
-  const teamIds = [...new Set(children.flatMap((child) => child.teamId ? [child.teamId] : []))];
-  if (!teamIds.length) return { events: [], responses: [], competitions: [] };
+export type FamilyAgendaQueryOptions = {
+  schoolIds?: string[];
+  from?: Date;
+  until?: Date;
+  includeSessionCallups?: boolean;
+};
+
+export async function getFamilyAgenda(
+  children: Child[],
+  filter: AgendaFilter,
+  options?: FamilyAgendaQueryOptions
+) {
+  const teamIds = [
+    ...new Set(children.flatMap((child) => (child.teamId ? [child.teamId] : []))),
+  ];
+  const schoolIds =
+    options?.schoolIds ??
+    [...new Set(children.map((child) => child.schoolId))];
+
+  if (!teamIds.length || !schoolIds.length) {
+    return { events: [], responses: [], competitions: [] };
+  }
+
+  const matchConditions: SQL[] = [
+    inArray(matches.schoolId, schoolIds),
+    inArray(matches.teamId, teamIds),
+  ];
+  if (options?.from) matchConditions.push(gte(matches.kickoffAt, options.from));
+  if (options?.until) matchConditions.push(lt(matches.kickoffAt, options.until));
+
+  const sessionConditions: SQL[] = [
+    inArray(trainingSessions.schoolId, schoolIds),
+    inArray(trainingSessions.teamId, teamIds),
+  ];
+  if (options?.from) {
+    sessionConditions.push(gte(trainingSessions.startsAt, options.from));
+  }
+  if (options?.until) {
+    sessionConditions.push(lt(trainingSessions.startsAt, options.until));
+  }
+
+  const childIds = children.map((child) => child.id);
+  const callupEventCondition = options?.includeSessionCallups
+    ? or(isNotNull(callups.matchId), isNotNull(callups.sessionId))
+    : isNotNull(callups.matchId);
 
   const [games, sessions, responses] = await Promise.all([
-    filter === "entrenamientos" ? [] : db.query.matches.findMany({
-      where: inArray(matches.teamId, teamIds),
-      columns: {
-        id: true, opponentName: true, isHome: true, kickoffAt: true, status: true,
-        teamId: true, tournamentId: true, location: true, mapUrl: true, requiredUniform: true,
-        scorekeeperUserId: true, ourScore: true, opponentScore: true,
-      },
-      with: { team: { columns: { name: true } } },
-    }),
-    filter === "partidos" ? [] : db.query.trainingSessions.findMany({
-      where: inArray(trainingSessions.teamId, teamIds),
-      columns: { id: true, teamId: true, kind: true, title: true, startsAt: true, location: true },
-      with: { team: { columns: { name: true } } },
-    }),
-    filter === "entrenamientos" ? [] : db.query.callups.findMany({
-      where: and(inArray(callups.studentId, children.map((child) => child.id)), isNotNull(callups.matchId)),
-      columns: { id: true, matchId: true, studentId: true, rsvp: true },
-    }),
+    filter === "entrenamientos"
+      ? []
+      : db.query.matches.findMany({
+          where: and(...matchConditions),
+          columns: {
+            id: true,
+            schoolId: true,
+            opponentName: true,
+            isHome: true,
+            kickoffAt: true,
+            status: true,
+            teamId: true,
+            tournamentId: true,
+            location: true,
+            mapUrl: true,
+            requiredUniform: true,
+            scorekeeperUserId: true,
+            ourScore: true,
+            opponentScore: true,
+          },
+          with: { team: { columns: { name: true } } },
+        }),
+    filter === "partidos"
+      ? []
+      : db.query.trainingSessions.findMany({
+          where: and(...sessionConditions),
+          columns: {
+            id: true,
+            schoolId: true,
+            teamId: true,
+            kind: true,
+            title: true,
+            startsAt: true,
+            location: true,
+          },
+          with: { team: { columns: { name: true } } },
+        }),
+    filter === "entrenamientos" && !options?.includeSessionCallups
+      ? []
+      : db.query.callups.findMany({
+          where: and(
+            inArray(callups.schoolId, schoolIds),
+            inArray(callups.studentId, childIds),
+            callupEventCondition
+          ),
+          columns: {
+            id: true,
+            schoolId: true,
+            matchId: true,
+            sessionId: true,
+            studentId: true,
+            rsvp: true,
+          },
+        }),
   ]);
 
-  const tournamentIds = [...new Set(games.flatMap((game) => game.tournamentId ? [game.tournamentId] : []))];
-  const competitions = tournamentIds.length ? await db.query.tournaments.findMany({
-    where: inArray(tournaments.id, tournamentIds),
-    columns: { id: true, name: true, format: true },
-    with: { standings: true },
-    orderBy: [desc(tournaments.startsOn), desc(tournaments.createdAt)],
-  }) : [];
+  const tournamentIds = [
+    ...new Set(games.flatMap((game) => (game.tournamentId ? [game.tournamentId] : []))),
+  ];
+  const competitions = tournamentIds.length
+    ? await db.query.tournaments.findMany({
+        where: and(
+          inArray(tournaments.schoolId, schoolIds),
+          inArray(tournaments.id, tournamentIds)
+        ),
+        columns: { id: true, name: true, format: true },
+        with: { standings: true },
+        orderBy: [desc(tournaments.startsOn), desc(tournaments.createdAt)],
+      })
+    : [];
 
   const events = [
     ...games.map((game) => ({

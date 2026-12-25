@@ -3,6 +3,10 @@
 Plataforma SaaS para administrar escuelas de futbol: control de alumnos, pagos
 en línea, partidos, torneos y notificaciones para los papás.
 
+El [plan de migración a Flutter para iPhone y Android](docs/mobile/README.md)
+incluye el encargo para el modelo ejecutor, la cobertura por portal y el
+contrato inicial de la API propuesta.
+
 ## Stack
 
 - **Next.js 16 (App Router) + TypeScript** — app full-stack (web/PWA)

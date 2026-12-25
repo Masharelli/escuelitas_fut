@@ -1,0 +1,303 @@
+openapi: 3.0.3
+info:
+  title: Escuelitas Fut · API móvil v1
+  version: 0.1.0
+  description: >
+    Contrato de M1 y M2 (Hito A) implementado bajo /api/mobile/v1.
+    Toda respuesta privada usa Cache-Control private, no-store.
+    Los identificadores y ejemplos son ficticios.
+servers:
+  - url: /api/mobile/v1
+security:
+  - mobileBearer: []
+paths:
+  /auth/login:
+    post:
+      operationId: login
+      summary: Iniciar sesión de un dispositivo con la cuenta existente
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, password]
+              properties:
+                email: {type: string, format: email}
+                password: {type: string, minLength: 1, writeOnly: true}
+      responses:
+        '200': {$ref: '#/components/responses/Session'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '429': {$ref: '#/components/responses/RateLimit'}
+        default: {$ref: '#/components/responses/Failure'}
+  /auth/refresh:
+    post:
+      operationId: refreshSession
+      summary: Consumir una renovación y rotar ambos tokens en una transacción
+      security: []
+      requestBody: {$ref: '#/components/requestBodies/Refresh'}
+      responses:
+        '200': {$ref: '#/components/responses/Session'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '429': {$ref: '#/components/responses/RateLimit'}
+        default: {$ref: '#/components/responses/Failure'}
+  /auth/logout:
+    post:
+      operationId: logout
+      summary: Revocar la familia de sesión identificada por la renovación presentada
+      description: Admite acceso vencido. Una renovación desconocida o ya revocada produce la misma respuesta.
+      security: []
+      requestBody: {$ref: '#/components/requestBodies/Refresh'}
+      responses:
+        '204': {description: Sesión terminada o ya inexistente}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '429': {$ref: '#/components/responses/RateLimit'}
+        default: {$ref: '#/components/responses/Failure'}
+  /me:
+    get:
+      operationId: getAccount
+      summary: Obtener identidad y portales disponibles por escuela
+      responses:
+        '200':
+          description: Una cuenta sin vínculo recibe schools vacío y puede abrir invitaciones.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [userId, displayName, schools]
+                properties:
+                  userId: {$ref: '#/components/schemas/Id'}
+                  displayName: {type: string, nullable: true}
+                  schools:
+                    type: array
+                    items: {$ref: '#/components/schemas/School'}
+              example:
+                userId: usuario-1
+                displayName: Alex
+                schools:
+                  - {id: escuela-a, name: Escuela A, kind: academy, portals: [family, coach, admin], institutionAccess: active}
+                  - {id: escuela-b, name: Escuela B, kind: academy, portals: [family]}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        default: {$ref: '#/components/responses/Failure'}
+  /family/agenda:
+    get:
+      operationId: getFamilyAgenda
+      summary: Listar eventos de los equipos de hijos vinculados
+      description: >
+        Intervalo de fechas escolares [from, until) de 1 a 31 días.
+        Agrupar por tipo e identificador de evento, con una entrada por hijo vinculado.
+        Orden estable por startsAtLocal, tipo e id. Hasta 50 eventos por página.
+        El cursor está ligado a cuenta, filtros y alcance vigente.
+      parameters:
+        - name: schoolId
+          in: query
+          required: true
+          description: Id de una escuela familiar autorizada o all para todas las familiares.
+          schema: {type: string, minLength: 1}
+        - name: from
+          in: query
+          required: true
+          schema: {type: string, format: date}
+        - name: until
+          in: query
+          required: true
+          schema: {type: string, format: date}
+        - name: cursor
+          in: query
+          schema: {type: string, minLength: 1}
+      responses:
+        '200':
+          description: Agenda acotada sin datos de otros alumnos ni enlaces mágicos.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [events, nextCursor]
+                properties:
+                  events:
+                    type: array
+                    maxItems: 50
+                    items: {$ref: '#/components/schemas/Event'}
+                  nextCursor: {type: string, nullable: true}
+              example:
+                events:
+                  - id: partido-1
+                    kind: match
+                    schoolId: escuela-a
+                    teamName: Sub 10
+                    title: vs. Sol
+                    startsAtLocal: '2027-01-09T18:00:00'
+                    timeZone: America/Mexico_City
+                    location: Cancha 2
+                    children:
+                      - {studentId: hijo-1, displayName: Alex, callupId: convocatoria-1, rsvp: pending}
+                      - {studentId: hijo-2, displayName: Sam, callupId: null, rsvp: null}
+                nextCursor: null
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
+  /family/callups/{callupId}/response:
+    put:
+      operationId: respondToCallup
+      summary: Fijar la respuesta para un hijo vinculado
+      description: >
+        Validar en el servidor el vínculo y la coincidencia de escuela, equipo y evento.
+        Repetir la misma respuesta no cambia respondedAt ni emite efectos adicionales.
+      parameters:
+        - name: callupId
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/Id'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [schoolId, rsvp]
+              properties:
+                schoolId:
+                  type: string
+                  minLength: 1
+                  pattern: '^(?!all$).+$'
+                rsvp: {type: string, enum: ['yes', 'no']}
+            example: {schoolId: escuela-a, rsvp: 'yes'}
+      responses:
+        '200':
+          description: Estado confirmado por el servidor.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [callupId, rsvp, respondedAt]
+                properties:
+                  callupId: {$ref: '#/components/schemas/Id'}
+                  rsvp: {type: string, enum: ['yes', 'no']}
+                  respondedAt: {type: string, format: date-time}
+              example: {callupId: convocatoria-1, rsvp: 'yes', respondedAt: '2027-01-08T14:30:00Z'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
+components:
+  securitySchemes:
+    mobileBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
+  requestBodies:
+    Refresh:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [refreshToken]
+            properties:
+              refreshToken: {type: string, minLength: 1, writeOnly: true}
+  responses:
+    Session:
+      description: Par nuevo de tokens opacos con expiraciones UTC.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [accessToken, refreshToken, accessExpiresAt, refreshExpiresAt]
+            properties:
+              accessToken: {type: string, minLength: 1}
+              refreshToken: {type: string, minLength: 1}
+              accessExpiresAt: {type: string, format: date-time}
+              refreshExpiresAt: {type: string, format: date-time}
+    Unauthorized:
+      description: Acceso o credencial no válidos. Evitar revelar si existe el correo.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Forbidden:
+      description: Alcance no permitido.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Missing:
+      description: Recurso inexistente o fuera de alcance.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Invalid:
+      description: Datos o filtros inválidos.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    RateLimit:
+      description: Demasiados intentos.
+      headers:
+        Retry-After:
+          description: Segundos antes de reintentar.
+          schema: {type: integer, minimum: 1}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Failure:
+      description: Error no previsto sin trazas ni datos internos.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+  schemas:
+    Id: {type: string, minLength: 1}
+    School:
+      type: object
+      required: [id, name, kind, portals]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        name: {type: string}
+        kind: {type: string, enum: [academy, league]}
+        portals:
+          type: array
+          uniqueItems: true
+          minItems: 1
+          items: {type: string, enum: [family, coach, admin, owner]}
+        institutionAccess:
+          description: Solo para owner o admin. No concede permisos por sí mismo.
+          type: string
+          enum: [pending, active, trial, inactive, existing]
+    Event:
+      type: object
+      required: [id, kind, schoolId, teamName, title, startsAtLocal, timeZone, location, children]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        kind: {type: string, enum: [match, training, event]}
+        schoolId: {$ref: '#/components/schemas/Id'}
+        teamName: {type: string}
+        title: {type: string}
+        startsAtLocal:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$'
+        timeZone: {type: string, example: America/Mexico_City}
+        location: {type: string, nullable: true}
+        children:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            description: callupId y rsvp son nulos juntos cuando el hijo no tiene convocatoria.
+            required: [studentId, displayName, callupId, rsvp]
+            properties:
+              studentId: {$ref: '#/components/schemas/Id'}
+              displayName: {type: string}
+              callupId: {type: string, nullable: true}
+              rsvp: {type: string, nullable: true, enum: [pending, 'yes', 'no', null]}
+    Error:
+      type: object
+      required: [code, message, requestId]
+      properties:
+        code: {type: string}
+        message: {type: string}
+        requestId: {type: string}
+      example: {code: NOT_FOUND, message: Recurso no disponible., requestId: prueba-1}

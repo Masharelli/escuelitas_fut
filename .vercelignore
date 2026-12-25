@@ -10,3 +10,13 @@ sst-env.d.ts
 supabase/.temp
 public/uploads
 *.tsbuildinfo
+/.local
+/mobile
+*.apk
+*.aab
+*.ipa
+*.jks
+*.keystore
+*.p8
+*.p12
+*.mobileprovision

@@ -30,5 +30,5 @@
     ".next/dev/types/**/*.ts",
     "**/*.mts"
   ],
-  "exclude": ["node_modules", ".sst", "sst.config.ts", "sst-env.d.ts"]
+  "exclude": ["node_modules", ".sst", "sst.config.ts", "sst-env.d.ts", "mobile", ".local"]
 }

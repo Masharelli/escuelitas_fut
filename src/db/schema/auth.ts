@@ -4,6 +4,7 @@ import {
   timestamp,
   primaryKey,
   integer,
+  index,
 } from "drizzle-orm/pg-core";
 import type { AdapterAccountType } from "next-auth/adapters";
 
@@ -76,3 +77,78 @@ export const verificationTokens = pgTable(
   },
   (vt) => [primaryKey({ columns: [vt.identifier, vt.token] })]
 );
+
+/**
+ * Familias de sesión móvil revocables por dispositivo (RFC 9700 §4.14).
+ * Guarda solo vigencia máxima (30 días), versión de sesión y estado de revocación.
+ */
+export const mobileSessionFamilies = pgTable(
+  "mobile_session_families",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    sessionVersion: integer("session_version").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    revokedReason: text("revoked_reason"),
+  },
+  (t) => [index("mobile_session_families_user_idx").on(t.userId)]
+).enableRLS();
+
+/**
+ * Pares rotatorios de acceso (15 min) y renovación (hasta 30 días) de una familia.
+ * Solo persiste huellas SHA-256. Las renovaciones consumidas conservan `consumedAt`
+ * hasta vencer para detectar reutilización y revocar toda la familia.
+ */
+export const mobileSessionTokens = pgTable(
+  "mobile_session_tokens",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    familyId: text("family_id")
+      .notNull()
+      .references(() => mobileSessionFamilies.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    sessionVersion: integer("session_version").notNull(),
+    accessTokenHash: text("access_token_hash").unique().notNull(),
+    refreshTokenHash: text("refresh_token_hash").unique().notNull(),
+    accessExpiresAt: timestamp("access_expires_at", {
+      withTimezone: true,
+    }).notNull(),
+    refreshExpiresAt: timestamp("refresh_expires_at", {
+      withTimezone: true,
+    }).notNull(),
+    consumedAt: timestamp("consumed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    index("mobile_session_tokens_family_idx").on(t.familyId),
+    index("mobile_session_tokens_user_idx").on(t.userId),
+    index("mobile_session_tokens_refresh_exp_idx").on(t.refreshExpiresAt),
+  ]
+).enableRLS();
+
+/**
+ * Contadores persistentes de límite de intentos para endpoints públicos móviles.
+ * Las llaves guardan únicamente huellas SHA-256 del alcance y sujeto.
+ */
+export const mobileRateLimits = pgTable("mobile_rate_limits", {
+  key: text("key").primaryKey(),
+  attempts: integer("attempts").notNull().default(0),
+  windowStartsAt: timestamp("window_starts_at", {
+    withTimezone: true,
+  }).notNull(),
+  blockedUntil: timestamp("blocked_until", { withTimezone: true }),
+}).enableRLS();

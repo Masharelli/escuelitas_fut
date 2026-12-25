@@ -14,7 +14,9 @@
     "db:migrate": "drizzle-kit migrate",
     "db:studio": "drizzle-kit studio",
     "db:local": "node scripts/local-db.mjs",
-    "db:local-admin": "node scripts/create-local-admin.mjs"
+    "db:local-admin": "node scripts/create-local-admin.mjs",
+    "db:seed-mobile-qa": "node scripts/seed-mobile-qa.mjs",
+    "test:mobile-api": "node scripts/test-mobile-api.mjs"
   },
   "dependencies": {
     "@auth/drizzle-adapter": "1.11.3",

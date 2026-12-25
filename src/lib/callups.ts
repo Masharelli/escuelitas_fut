@@ -2,7 +2,13 @@ import { and, eq, inArray } from "drizzle-orm";
 
 import { db } from "@/db";
 import { assertStudentRoster } from "@/lib/roster";
-import { callups, guardianships, matches, trainingSessions } from "@/db/schema";
+import {
+  callups,
+  guardianships,
+  matches,
+  students,
+  trainingSessions,
+} from "@/db/schema";
 import { waLink, callupMessage } from "@/lib/whatsapp";
 import { formatKickoff } from "@/lib/competition";
 
@@ -198,32 +204,130 @@ export function summarizeRsvp(rows: { rsvp: string }[]) {
   return out;
 }
 
+export type FamilyCallupResponseResult = {
+  callupId: string;
+  schoolId: string;
+  rsvp: "yes" | "no";
+  respondedAt: Date;
+  changed: boolean;
+};
+
 /**
- * Respuesta del tutor a una convocatoria. Verifica que la convocatoria sea de
- * un hijo del usuario antes de escribir. Devuelve true si se aplicó.
+ * Escritura atómica compartida entre web y API móvil para responder una
+ * convocatoria familiar. Valida en transacción el vínculo tutor-alumno y la
+ * coincidencia de escuela, alumno activo, equipo y evento vigente. Repetir la
+ * misma respuesta conserva `respondedAt` sin reescribir ni emitir efectos.
+ */
+export async function respondToFamilyCallup({
+  userId,
+  callupId,
+  rsvp,
+  schoolId,
+  now,
+}: {
+  userId: string;
+  callupId: string;
+  rsvp: "yes" | "no";
+  schoolId?: string;
+  now?: Date;
+}): Promise<FamilyCallupResponseResult | null> {
+  return db.transaction(async (tx) => {
+    const [locked] = await tx
+      .select({
+        id: callups.id,
+        schoolId: callups.schoolId,
+        matchId: callups.matchId,
+        sessionId: callups.sessionId,
+        studentId: callups.studentId,
+        rsvp: callups.rsvp,
+        respondedAt: callups.respondedAt,
+      })
+      .from(callups)
+      .where(eq(callups.id, callupId))
+      .for("update");
+
+    if (!locked) return null;
+    if (schoolId !== undefined && locked.schoolId !== schoolId) return null;
+    if (Boolean(locked.matchId) === Boolean(locked.sessionId)) return null;
+
+    const link = await tx.query.guardianships.findFirst({
+      where: and(
+        eq(guardianships.userId, userId),
+        eq(guardianships.studentId, locked.studentId)
+      ),
+      columns: { id: true },
+    });
+    if (!link) return null;
+
+    const student = await tx.query.students.findFirst({
+      where: and(
+        eq(students.id, locked.studentId),
+        eq(students.schoolId, locked.schoolId),
+        eq(students.status, "active")
+      ),
+      columns: { id: true, teamId: true },
+    });
+    if (!student?.teamId) return null;
+
+    if (locked.matchId) {
+      const match = await tx.query.matches.findFirst({
+        where: and(
+          eq(matches.id, locked.matchId),
+          eq(matches.schoolId, locked.schoolId),
+          eq(matches.teamId, student.teamId),
+          eq(matches.status, "scheduled")
+        ),
+        columns: { id: true },
+      });
+      if (!match) return null;
+    } else if (locked.sessionId) {
+      const session = await tx.query.trainingSessions.findFirst({
+        where: and(
+          eq(trainingSessions.id, locked.sessionId),
+          eq(trainingSessions.schoolId, locked.schoolId),
+          eq(trainingSessions.teamId, student.teamId)
+        ),
+        columns: { id: true },
+      });
+      if (!session) return null;
+    }
+
+    if (locked.rsvp === rsvp && locked.respondedAt !== null) {
+      return {
+        callupId: locked.id,
+        schoolId: locked.schoolId,
+        rsvp,
+        respondedAt: locked.respondedAt,
+        changed: false,
+      };
+    }
+
+    const respondedAt = now ?? new Date();
+    await tx
+      .update(callups)
+      .set({ rsvp, respondedAt })
+      .where(eq(callups.id, locked.id));
+
+    return {
+      callupId: locked.id,
+      schoolId: locked.schoolId,
+      rsvp,
+      respondedAt,
+      changed: true,
+    };
+  });
+}
+
+/**
+ * Respuesta del tutor a una convocatoria desde el adaptador web. Reutiliza la
+ * escritura atómica compartida `respondToFamilyCallup`.
  */
 export async function respondToCallup(
   userId: string,
   callupId: string,
   rsvp: RsvpStatus
 ): Promise<boolean> {
-  const callup = await db.query.callups.findFirst({
-    where: eq(callups.id, callupId),
-    columns: { id: true, studentId: true },
-  });
-  if (!callup) return false;
-
-  const link = await db.query.guardianships.findFirst({
-    where: and(
-      eq(guardianships.userId, userId),
-      eq(guardianships.studentId, callup.studentId)
-    ),
-  });
-  if (!link) return false;
-
-  await db
-    .update(callups)
-    .set({ rsvp, respondedAt: new Date() })
-    .where(eq(callups.id, callupId));
-  return true;
+  if (rsvp !== "yes" && rsvp !== "no") return false;
+  const result = await respondToFamilyCallup({ userId, callupId, rsvp });
+  return result !== null;
 }

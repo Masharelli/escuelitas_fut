@@ -1,0 +1,1339 @@
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { registerHooks } from "node:module";
+import { resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { config } from "dotenv";
+import bcrypt from "bcryptjs";
+import postgres from "postgres";
+import { drizzle } from "drizzle-orm/postgres-js";
+import { eq, sql } from "drizzle-orm";
+import ts from "typescript";
+
+config({ path: [".env.local", ".env"], quiet: true });
+
+if (!process.env.DATABASE_URL) {
+  throw new Error("DATABASE_URL es requerida para test:mobile-api");
+}
+const dbHost = new URL(process.env.DATABASE_URL).hostname;
+if (!["localhost", "127.0.0.1", "[::1]"].includes(dbHost)) {
+  throw new Error("test:mobile-api solo admite PostgreSQL local");
+}
+if (!process.env.AUTH_SECRET) {
+  process.env.AUTH_SECRET = "secreto-local-para-pruebas-mobile-api-0123456789";
+}
+
+const root = resolve("src");
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === "@/db") {
+      return { url: "mobile-test:db", shortCircuit: true };
+    }
+    if (specifier === "@/auth") {
+      return { url: "mobile-test:auth", shortCircuit: true };
+    }
+    if (specifier === "next/cache") {
+      return { url: "mobile-test:cache", shortCircuit: true };
+    }
+    if (specifier === "next/headers") {
+      return { url: "mobile-test:headers", shortCircuit: true };
+    }
+    if (
+      specifier.startsWith("@/") ||
+      (specifier.startsWith(".") &&
+        context.parentURL?.startsWith(pathToFileURL(root).href))
+    ) {
+      const targetPath = specifier.startsWith("@/")
+        ? resolve(root, specifier.slice(2))
+        : fileURLToPath(new URL(specifier, context.parentURL));
+      const file = [`${targetPath}.ts`, `${targetPath}/index.ts`].find(
+        existsSync
+      );
+      if (file) return { url: pathToFileURL(file).href, shortCircuit: true };
+    }
+    if (
+      specifier.startsWith("next/") &&
+      !specifier.startsWith("next/dist/") &&
+      !specifier.endsWith(".js")
+    ) {
+      return nextResolve(`${specifier}.js`, context);
+    }
+    return nextResolve(specifier, context);
+  },
+  load(url, context, nextLoad) {
+    if (url === "mobile-test:db") {
+      return {
+        format: "module",
+        source: "export const db = globalThis.mobileTestDb;",
+        shortCircuit: true,
+      };
+    }
+    if (url === "mobile-test:auth") {
+      return {
+        format: "module",
+        source: "export const auth = async () => null;",
+        shortCircuit: true,
+      };
+    }
+    if (url === "mobile-test:cache") {
+      return {
+        format: "module",
+        source:
+          "export const revalidatePath = (p) => { globalThis.revalidatedPaths?.push(p); };",
+        shortCircuit: true,
+      };
+    }
+    if (url === "mobile-test:headers") {
+      return {
+        format: "module",
+        source:
+          "export const cookies = async () => ({ get: () => undefined, set: () => {} }); export const headers = async () => new Headers();",
+        shortCircuit: true,
+      };
+    }
+    if (url.startsWith(pathToFileURL(root).href) && url.endsWith(".ts")) {
+      const loaded = nextLoad(url, context);
+      return {
+        format: "module",
+        source: ts.transpileModule(loaded.source.toString(), {
+          compilerOptions: {
+            module: ts.ModuleKind.ESNext,
+            target: ts.ScriptTarget.ES2022,
+          },
+        }).outputText,
+        shortCircuit: true,
+      };
+    }
+    return nextLoad(url, context);
+  },
+});
+
+const schema = await import("@/db/schema");
+const client = postgres(process.env.DATABASE_URL, {
+  max: 1,
+  prepare: false,
+  connect_timeout: 5,
+});
+const database = drizzle(client, { schema });
+const rollbackSignal = new Error("ROLLBACK_MOBILE_API_TESTS");
+
+function assertErrorPayload(body) {
+  assert.deepEqual(
+    Object.keys(body).sort(),
+    ["code", "message", "requestId"],
+    "El error debe exponer únicamente code, message y requestId"
+  );
+  assert.equal(typeof body.code, "string");
+  assert.ok(body.code.length > 0);
+  assert.equal(typeof body.message, "string");
+  assert.ok(body.message.length > 0);
+  assert.equal(typeof body.requestId, "string");
+  assert.ok(body.requestId.length > 0);
+}
+
+function assertSessionPayload(body) {
+  assert.deepEqual(
+    Object.keys(body).sort(),
+    ["accessExpiresAt", "accessToken", "refreshExpiresAt", "refreshToken"]
+  );
+  assert.ok(body.accessToken.length >= 32);
+  assert.ok(body.refreshToken.length >= 32);
+  assert.notEqual(body.accessToken, body.refreshToken);
+  assert.ok(!Number.isNaN(Date.parse(body.accessExpiresAt)));
+  assert.ok(!Number.isNaN(Date.parse(body.refreshExpiresAt)));
+  assert.ok(body.accessExpiresAt.endsWith("Z"));
+  assert.ok(body.refreshExpiresAt.endsWith("Z"));
+}
+
+function assertNoStore(response) {
+  assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+}
+
+function jsonReq(url, method, body, extraHeaders = {}) {
+  return new Request(url, {
+    method,
+    headers: {
+      "content-type": "application/json",
+      ...extraHeaders,
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+try {
+  await database.transaction(async (tx) => {
+    globalThis.mobileTestDb = tx;
+    globalThis.revalidatedPaths = [];
+
+    // 1. Verificar RLS y revocación de privilegios en tablas nuevas de M1
+    for (const role of ["anon", "authenticated"]) {
+      const exists = await tx.execute(
+        sql`select 1 from pg_roles where rolname = ${role}`
+      );
+      if (!exists.length) {
+        await tx.execute(sql.raw(`create role ${role} nologin`));
+      }
+    }
+    for (const table of [
+      "mobile_session_families",
+      "mobile_session_tokens",
+      "mobile_rate_limits",
+    ]) {
+      const [rls] = await tx.execute(
+        sql`select relrowsecurity from pg_class where oid = ${`public.${table}`}::regclass`
+      );
+      assert.equal(rls.relrowsecurity, true, `Falta RLS en ${table}`);
+      for (const role of ["anon", "authenticated"]) {
+        const [priv] = await tx.execute(
+          sql`select has_table_privilege(${role}, ${`public.${table}`}::regclass, 'SELECT,INSERT,UPDATE,DELETE') as allowed`
+        );
+        assert.equal(priv.allowed, false, `${role} no debe acceder a ${table}`);
+      }
+    }
+
+    // Importar handlers y servicios reales
+    const { POST: loginHandler } = await import(
+      "@/app/api/mobile/v1/auth/login/route"
+    );
+    const { POST: refreshHandler } = await import(
+      "@/app/api/mobile/v1/auth/refresh/route"
+    );
+    const { POST: logoutHandler } = await import(
+      "@/app/api/mobile/v1/auth/logout/route"
+    );
+    const { GET: meHandler } = await import("@/app/api/mobile/v1/me/route");
+    const { GET: agendaHandler } = await import(
+      "@/app/api/mobile/v1/family/agenda/route"
+    );
+    const { PUT: callupResponseHandler } = await import(
+      "@/app/api/mobile/v1/family/callups/[callupId]/response/route"
+    );
+    const {
+      issueMobileSession,
+      rotateMobileSession,
+      requireMobileActor,
+      hashOpaqueToken,
+    } = await import("@/lib/mobile/sessions");
+    const { respondToCallup } = await import("@/lib/callups");
+    const { credentialsInputSchema, strictCredentialsInputSchema } =
+      await import("@/lib/credentials");
+    assert.equal(
+      credentialsInputSchema.safeParse({
+        email: "tutor@escuelitas.test",
+        password: "secret",
+        csrfToken: "nextauth-csrf",
+        callbackUrl: "/padres/agenda",
+      }).success,
+      true,
+      "Auth.js web envía csrfToken/callbackUrl dentro del payload de authorize()"
+    );
+    assert.equal(
+      strictCredentialsInputSchema.safeParse({
+        email: "tutor@escuelitas.test",
+        password: "secret",
+        csrfToken: "extra",
+      }).success,
+      false,
+      "La API móvil debe seguir rechazando propiedades adicionales"
+    );
+
+    // 2. Construir escenario sintético aislado dentro del rollback
+    const uid = () => crypto.randomUUID();
+    const secretPassword = "PasswordPrueba!2027";
+    const passwordHash = await bcrypt.hash(secretPassword, 10);
+
+    const [schoolA, schoolB, leagueL] = await tx
+      .insert(schema.schools)
+      .values([
+        {
+          name: "Escuela A Test",
+          slug: `test-a-${uid()}`,
+          kind: "academy",
+          institutionSubscriptionStatus: "active",
+        },
+        {
+          name: "Escuela B Test",
+          slug: `test-b-${uid()}`,
+          kind: "academy",
+          institutionSubscriptionStatus: "active",
+        },
+        {
+          name: "Liga L Test",
+          slug: `test-l-${uid()}`,
+          kind: "league",
+          institutionSubscriptionStatus: "active",
+        },
+      ])
+      .returning();
+
+    const [teamA1, teamA2, teamB1] = await tx
+      .insert(schema.teams)
+      .values([
+        { schoolId: schoolA.id, name: "Sub-10 A1" },
+        { schoolId: schoolA.id, name: "Sub-12 A2" },
+        { schoolId: schoolB.id, name: "Sub-10 B1" },
+      ])
+      .returning();
+
+    const now = new Date();
+    const [
+      tutor,
+      alienTutor,
+      unlinkedUser,
+      unverifiedUser,
+      dualUser,
+      ownerUser,
+      bareParentUser,
+      oauthOnlyUser,
+      autoClaimUser,
+    ] = await tx
+      .insert(schema.users)
+      .values([
+        {
+          name: "Tutor Principal",
+          email: `tutor.${uid()}@escuelitas.test`,
+          emailVerified: now,
+          passwordHash,
+        },
+        {
+          name: "Tutor Ajeno",
+          email: `ajeno.${uid()}@escuelitas.test`,
+          emailVerified: now,
+          passwordHash,
+        },
+        {
+          name: "Sin Vínculos",
+          email: `nuevo.${uid()}@escuelitas.test`,
+          emailVerified: now,
+          passwordHash,
+        },
+        {
+          name: "Sin Verificar",
+          email: `unverified.${uid()}@escuelitas.test`,
+          emailVerified: null,
+          passwordHash,
+        },
+        {
+          name: "Doble Rol",
+          email: `doble.${uid()}@escuelitas.test`,
+          emailVerified: now,
+          passwordHash,
+        },
+        {
+          name: "Dueño",
+          email: `dueno.${uid()}@escuelitas.test`,
+          emailVerified: now,
+          passwordHash,
+        },
+        {
+          name: "Padre Sin Hijos",
+          email: `bare.${uid()}@escuelitas.test`,
+          emailVerified: now,
+          passwordHash,
+        },
+        {
+          name: "Solo Google",
+          email: `oauth.${uid()}@escuelitas.test`,
+          emailVerified: now,
+          passwordHash: null,
+        },
+        {
+          name: "Tutor AutoClaim",
+          email: `claim.${uid()}@escuelitas.test`,
+          emailVerified: now,
+          passwordHash,
+        },
+      ])
+      .returning();
+
+    await tx.insert(schema.memberships).values([
+      { userId: tutor.id, schoolId: schoolA.id, role: "parent" },
+      { userId: tutor.id, schoolId: schoolB.id, role: "parent" },
+      { userId: alienTutor.id, schoolId: schoolA.id, role: "parent" },
+      {
+        userId: dualUser.id,
+        schoolId: schoolA.id,
+        role: "admin",
+        alsoCoach: true,
+      },
+      { userId: ownerUser.id, schoolId: schoolA.id, role: "owner" },
+      { userId: ownerUser.id, schoolId: leagueL.id, role: "owner" },
+      { userId: bareParentUser.id, schoolId: schoolA.id, role: "parent" },
+    ]);
+
+    const [
+      sibling1,
+      sibling2,
+      teammateDual,
+      unverifiedStudent,
+      alienStudent,
+      childB,
+      autoClaimStudent,
+    ] = await tx
+      .insert(schema.students)
+      .values([
+        {
+          schoolId: schoolA.id,
+          teamId: teamA1.id,
+          firstName: "Alex",
+          lastName: "Test",
+        },
+        {
+          schoolId: schoolA.id,
+          teamId: teamA1.id,
+          firstName: "Sam",
+          lastName: "Test",
+        },
+        {
+          schoolId: schoolA.id,
+          teamId: teamA1.id,
+          firstName: "Dani",
+          lastName: "Test",
+        },
+        {
+          schoolId: schoolA.id,
+          teamId: teamA1.id,
+          firstName: "Leo",
+          lastName: "Test",
+          guardianEmail: unverifiedUser.email,
+        },
+        {
+          schoolId: schoolA.id,
+          teamId: teamA2.id,
+          firstName: "Bruno",
+          lastName: "Ajeno",
+        },
+        {
+          schoolId: schoolB.id,
+          teamId: teamB1.id,
+          firstName: "Vale",
+          lastName: "Test",
+        },
+        {
+          schoolId: schoolA.id,
+          teamId: teamA1.id,
+          firstName: "Nico",
+          lastName: "Auto",
+          guardianEmail: autoClaimUser.email,
+        },
+      ])
+      .returning();
+
+    await tx.insert(schema.guardianships).values([
+      { userId: tutor.id, studentId: sibling1.id },
+      { userId: tutor.id, studentId: sibling2.id },
+      { userId: tutor.id, studentId: childB.id },
+      { userId: alienTutor.id, studentId: alienStudent.id },
+      { userId: dualUser.id, studentId: teammateDual.id },
+    ]);
+
+    const [matchMain, matchPartial, matchCanceled, matchAlienA2, matchB1] =
+      await tx
+        .insert(schema.matches)
+        .values([
+          {
+            schoolId: schoolA.id,
+            teamId: teamA1.id,
+            opponentName: "Sol",
+            isHome: true,
+            kickoffAt: new Date("2027-01-09T18:00:00"),
+            location: "Cancha 2",
+            status: "scheduled",
+          },
+          {
+            schoolId: schoolA.id,
+            teamId: teamA1.id,
+            opponentName: "Norte",
+            isHome: false,
+            kickoffAt: new Date("2027-01-10T10:30:00"),
+            location: "Campo Norte",
+            status: "scheduled",
+          },
+          {
+            schoolId: schoolA.id,
+            teamId: teamA1.id,
+            opponentName: "Cancelado FC",
+            isHome: true,
+            kickoffAt: new Date("2027-01-11T16:00:00"),
+            location: "Cancha 1",
+            status: "canceled",
+          },
+          {
+            schoolId: schoolA.id,
+            teamId: teamA2.id,
+            opponentName: "Rival Ajeno",
+            isHome: true,
+            kickoffAt: new Date("2027-01-09T19:00:00"),
+            location: "Cancha 3",
+            status: "scheduled",
+          },
+          {
+            schoolId: schoolB.id,
+            teamId: teamB1.id,
+            opponentName: "Leones",
+            isHome: true,
+            kickoffAt: new Date("2027-01-09T12:00:00"),
+            location: "Sur",
+            status: "scheduled",
+          },
+        ])
+        .returning();
+
+    await tx.insert(schema.trainingSessions).values([
+      {
+        schoolId: schoolA.id,
+        teamId: teamA1.id,
+        kind: "training",
+        title: "Entrenamiento táctico",
+        startsAt: new Date("2027-01-08T17:00:00"),
+        location: "Cancha 1",
+      },
+      {
+        schoolId: schoolA.id,
+        teamId: teamA1.id,
+        kind: "event",
+        title: "Foto oficial",
+        startsAt: new Date("2027-01-12T11:00:00"),
+        location: null,
+      },
+    ]);
+
+    const [
+      callupSib1,
+      callupSib2,
+      callupTeammate,
+      callupPartialSib1,
+      callupCanceledSib1,
+      callupChildB,
+    ] = await tx
+      .insert(schema.callups)
+      .values([
+        {
+          schoolId: schoolA.id,
+          matchId: matchMain.id,
+          studentId: sibling1.id,
+          rsvp: "pending",
+        },
+        {
+          schoolId: schoolA.id,
+          matchId: matchMain.id,
+          studentId: sibling2.id,
+          rsvp: "pending",
+        },
+        {
+          schoolId: schoolA.id,
+          matchId: matchMain.id,
+          studentId: teammateDual.id,
+          rsvp: "pending",
+        },
+        {
+          schoolId: schoolA.id,
+          matchId: matchPartial.id,
+          studentId: sibling1.id,
+          rsvp: "pending",
+        },
+        {
+          schoolId: schoolA.id,
+          matchId: matchCanceled.id,
+          studentId: sibling1.id,
+          rsvp: "pending",
+        },
+        {
+          schoolId: schoolB.id,
+          matchId: matchB1.id,
+          studentId: childB.id,
+          rsvp: "pending",
+        },
+      ])
+      .returning();
+
+    // 3. Pruebas de /auth/login: validación 422, errores genéricos 401, no guardar token plano y límite 429
+    {
+      const nonJson = await loginHandler(
+        new Request("http://localhost/api/mobile/v1/auth/login", {
+          method: "POST",
+          headers: { "content-type": "text/plain" },
+          body: "hola",
+        })
+      );
+      assert.equal(nonJson.status, 422);
+      assertNoStore(nonJson);
+      assertErrorPayload(await nonJson.json());
+
+      const extraProp = await loginHandler(
+        jsonReq("http://localhost/api/mobile/v1/auth/login", "POST", {
+          email: tutor.email,
+          password: secretPassword,
+          extra: true,
+        })
+      );
+      assert.equal(extraProp.status, 422);
+
+      const unknownEmailRes = await loginHandler(
+        jsonReq(
+          "http://localhost/api/mobile/v1/auth/login",
+          "POST",
+          { email: "noexiste@escuelitas.test", password: secretPassword },
+          { "x-forwarded-for": "10.10.0.1" }
+        )
+      );
+      const wrongPassRes = await loginHandler(
+        jsonReq(
+          "http://localhost/api/mobile/v1/auth/login",
+          "POST",
+          { email: tutor.email, password: "incorrecta" },
+          { "x-forwarded-for": "10.10.0.2" }
+        )
+      );
+      const oauthRes = await loginHandler(
+        jsonReq(
+          "http://localhost/api/mobile/v1/auth/login",
+          "POST",
+          { email: oauthOnlyUser.email, password: secretPassword },
+          { "x-forwarded-for": "10.10.0.3" }
+        )
+      );
+      assert.equal(unknownEmailRes.status, 401);
+      assert.equal(wrongPassRes.status, 401);
+      assert.equal(oauthRes.status, 401);
+      const b1 = await unknownEmailRes.json();
+      const b2 = await wrongPassRes.json();
+      assertErrorPayload(b1);
+      assertErrorPayload(b2);
+      assert.equal(b1.code, b2.code);
+      assert.equal(b1.message, b2.message);
+
+      // Límite de intentos por cuenta (8 intentos -> el 9° recibe 429 + Retry-After)
+      let rateLimitedRes = null;
+      for (let i = 0; i < 9; i++) {
+        const res = await loginHandler(
+          jsonReq(
+            "http://localhost/api/mobile/v1/auth/login",
+            "POST",
+            { email: "ratelimit@escuelitas.test", password: "mal" },
+            { "x-forwarded-for": `10.20.0.${i + 1}` }
+          )
+        );
+        if (res.status === 429) {
+          rateLimitedRes = res;
+          break;
+        }
+      }
+      assert.ok(rateLimitedRes, "Debe devolver 429 al superar el límite de login");
+      assertNoStore(rateLimitedRes);
+      assert.ok(Number(rateLimitedRes.headers.get("Retry-After")) >= 1);
+      assertErrorPayload(await rateLimitedRes.json());
+    }
+
+    // 4. Correo sin verificar NO vincula alumnos; correo verificado vincula en login pero NO muta en GET /me
+    {
+      const unvLogin = await loginHandler(
+        jsonReq(
+          "http://localhost/api/mobile/v1/auth/login",
+          "POST",
+          { email: unverifiedUser.email, password: secretPassword },
+          { "x-forwarded-for": "10.30.0.1" }
+        )
+      );
+      assert.equal(unvLogin.status, 200);
+      const unvSession = await unvLogin.json();
+      assertSessionPayload(unvSession);
+      const unvLinks = await tx.query.guardianships.findMany({
+        where: eq(schema.guardianships.userId, unverifiedUser.id),
+      });
+      assert.equal(unvLinks.length, 0);
+      assert.equal(unverifiedStudent.guardianEmail, unverifiedUser.email);
+
+      const claimLogin = await loginHandler(
+        jsonReq(
+          "http://localhost/api/mobile/v1/auth/login",
+          "POST",
+          { email: autoClaimUser.email, password: secretPassword },
+          { "x-forwarded-for": "10.30.0.2" }
+        )
+      );
+      assert.equal(claimLogin.status, 200);
+      const claimSession = await claimLogin.json();
+      const claimedLinks = await tx.query.guardianships.findMany({
+        where: eq(schema.guardianships.userId, autoClaimUser.id),
+      });
+      assert.equal(claimedLinks.length, 1);
+      assert.equal(claimedLinks[0].studentId, autoClaimStudent.id);
+
+      // Si después del login se crea otro alumno con su correo, GET /me NO debe mutar guardianships
+      await tx.insert(schema.students).values({
+        schoolId: schoolB.id,
+        teamId: teamB1.id,
+        firstName: "Posterior",
+        lastName: "SinMutarEnMe",
+        guardianEmail: autoClaimUser.email,
+      });
+      const meRes = await meHandler(
+        new Request("http://localhost/api/mobile/v1/me", {
+          headers: { authorization: `Bearer ${claimSession.accessToken}` },
+        })
+      );
+      assert.equal(meRes.status, 200);
+      const linksAfterMe = await tx.query.guardianships.findMany({
+        where: eq(schema.guardianships.userId, autoClaimUser.id),
+      });
+      assert.equal(linksAfterMe.length, 1, "GET /me no debe mutar vínculos");
+    }
+
+    // 5. Sesiones móviles: almacenamiento solo de huellas, rotación, detección de reutilización, caducidad, multi-dispositivo y cambio de contraseña
+    let tutorDevice1;
+    let tutorDevice2;
+    {
+      const login1 = await loginHandler(
+        jsonReq(
+          "http://localhost/api/mobile/v1/auth/login",
+          "POST",
+          { email: tutor.email.toUpperCase(), password: secretPassword },
+          { "x-forwarded-for": "10.40.0.1" }
+        )
+      );
+      assert.equal(login1.status, 200);
+      assertNoStore(login1);
+      tutorDevice1 = await login1.json();
+      assertSessionPayload(tutorDevice1);
+
+      // Verificar que en BD solo existe el hash SHA-256 y nunca el token en claro
+      const storedByRaw = await tx.query.mobileSessionTokens.findFirst({
+        where: eq(
+          schema.mobileSessionTokens.accessTokenHash,
+          tutorDevice1.accessToken
+        ),
+      });
+      assert.equal(storedByRaw, undefined);
+      const storedByHash = await tx.query.mobileSessionTokens.findFirst({
+        where: eq(
+          schema.mobileSessionTokens.accessTokenHash,
+          hashOpaqueToken(tutorDevice1.accessToken)
+        ),
+      });
+      assert.ok(storedByHash);
+
+      const login2 = await loginHandler(
+        jsonReq(
+          "http://localhost/api/mobile/v1/auth/login",
+          "POST",
+          { email: tutor.email, password: secretPassword },
+          { "x-forwarded-for": "10.40.0.2" }
+        )
+      );
+      tutorDevice2 = await login2.json();
+
+      // Rotación normal en Device 1
+      const oldAccess1 = tutorDevice1.accessToken;
+      const oldRefresh1 = tutorDevice1.refreshToken;
+      const refreshRes = await refreshHandler(
+        jsonReq(
+          "http://localhost/api/mobile/v1/auth/refresh",
+          "POST",
+          { refreshToken: oldRefresh1 },
+          { "x-forwarded-for": "10.40.0.1" }
+        )
+      );
+      assert.equal(refreshRes.status, 200);
+      assertNoStore(refreshRes);
+      const rotated1 = await refreshRes.json();
+      assertSessionPayload(rotated1);
+      assert.notEqual(rotated1.accessToken, oldAccess1);
+      assert.notEqual(rotated1.refreshToken, oldRefresh1);
+
+      // El accessToken viejo ya fue consumido -> 401
+      const oldAccessMe = await meHandler(
+        new Request("http://localhost/api/mobile/v1/me", {
+          headers: { authorization: `Bearer ${oldAccess1}` },
+        })
+      );
+      assert.equal(oldAccessMe.status, 401);
+
+      // Reutilización del refreshToken viejo revoca TODA la familia de Device 1, dejando Device 2 intacto
+      const replayRes = await refreshHandler(
+        jsonReq(
+          "http://localhost/api/mobile/v1/auth/refresh",
+          "POST",
+          { refreshToken: oldRefresh1 },
+          { "x-forwarded-for": "10.40.0.1" }
+        )
+      );
+      assert.equal(replayRes.status, 401);
+
+      const afterReplayMe = await meHandler(
+        new Request("http://localhost/api/mobile/v1/me", {
+          headers: { authorization: `Bearer ${rotated1.accessToken}` },
+        })
+      );
+      assert.equal(
+        afterReplayMe.status,
+        401,
+        "El token activo de la familia comprometida debe quedar revocado"
+      );
+
+      const afterReplayRefresh = await refreshHandler(
+        jsonReq(
+          "http://localhost/api/mobile/v1/auth/refresh",
+          "POST",
+          { refreshToken: rotated1.refreshToken },
+          { "x-forwarded-for": "10.40.0.1" }
+        )
+      );
+      assert.equal(afterReplayRefresh.status, 401);
+
+      // Device 2 sigue funcionando
+      const dev2Me = await meHandler(
+        new Request("http://localhost/mobile/v1/me", {
+          headers: { authorization: `Bearer ${tutorDevice2.accessToken}` },
+        })
+      );
+      assert.equal(dev2Me.status, 200);
+
+      // Caducidad con reloj controlado: 16 min invalida acceso pero permite renovar; >30 días invalida renovación
+      const t0 = new Date("2027-01-01T00:00:00Z");
+      const timed = await issueMobileSession(tutor.id, tutor.sessionVersion, t0);
+      assert.ok(timed);
+      await assert.rejects(
+        requireMobileActor(
+          new Request("http://localhost/me", {
+            headers: { authorization: `Bearer ${timed.accessToken}` },
+          }),
+          new Date(t0.getTime() + 16 * 60 * 1000)
+        ),
+        (err) => err.status === 401
+      );
+      const timedRotated = await rotateMobileSession(
+        timed.refreshToken,
+        new Date(t0.getTime() + 16 * 60 * 1000)
+      );
+      assert.ok(timedRotated);
+      const expiredRotate = await rotateMobileSession(
+        timedRotated.refreshToken,
+        new Date(t0.getTime() + 31 * 24 * 60 * 60 * 1000)
+      );
+      assert.equal(expiredRotate, null);
+
+      // Logout en un nuevo dispositivo no afecta Device 2 y es idempotente
+      const dev3Login = await loginHandler(
+        jsonReq("http://localhost/api/mobile/v1/auth/login", "POST", {
+          email: tutor.email,
+          password: secretPassword,
+        })
+      );
+      const dev3 = await dev3Login.json();
+      const logout1 = await logoutHandler(
+        jsonReq("http://localhost/api/mobile/v1/auth/logout", "POST", {
+          refreshToken: dev3.refreshToken,
+        })
+      );
+      assert.equal(logout1.status, 204);
+      assertNoStore(logout1);
+      const logoutRepeat = await logoutHandler(
+        jsonReq("http://localhost/api/mobile/v1/auth/logout", "POST", {
+          refreshToken: dev3.refreshToken,
+        })
+      );
+      assert.equal(logoutRepeat.status, 204);
+      const logoutUnknown = await logoutHandler(
+        jsonReq("http://localhost/api/mobile/v1/auth/logout", "POST", {
+          refreshToken: "token-inexistente",
+        })
+      );
+      assert.equal(logoutUnknown.status, 204);
+      const dev3Me = await meHandler(
+        new Request("http://localhost/api/mobile/v1/me", {
+          headers: { authorization: `Bearer ${dev3.accessToken}` },
+        })
+      );
+      assert.equal(dev3Me.status, 401);
+
+      // Device 2 sigue válido
+      assert.equal(
+        (
+          await meHandler(
+            new Request("http://localhost/api/mobile/v1/me", {
+              headers: { authorization: `Bearer ${tutorDevice2.accessToken}` },
+            })
+          )
+        ).status,
+        200
+      );
+
+      // Incrementar sessionVersion (como en restablecimiento de contraseña) invalida acceso y renovación
+      const resetTargetLogin = await loginHandler(
+        jsonReq("http://localhost/api/mobile/v1/auth/login", "POST", {
+          email: unlinkedUser.email,
+          password: secretPassword,
+        })
+      );
+      const resetSession = await resetTargetLogin.json();
+      await tx
+        .update(schema.users)
+        .set({ sessionVersion: sql`${schema.users.sessionVersion} + 1` })
+        .where(eq(schema.users.id, unlinkedUser.id));
+
+      assert.equal(
+        (
+          await meHandler(
+            new Request("http://localhost/api/mobile/v1/me", {
+              headers: { authorization: `Bearer ${resetSession.accessToken}` },
+            })
+          )
+        ).status,
+        401
+      );
+      assert.equal(
+        (
+          await refreshHandler(
+            jsonReq("http://localhost/api/mobile/v1/auth/refresh", "POST", {
+              refreshToken: resetSession.refreshToken,
+            })
+          )
+        ).status,
+        401
+      );
+    }
+
+    // 6. Pruebas de GET /me por tipo de cuenta y roles
+    {
+      const tutorMeRes = await meHandler(
+        new Request("http://localhost/api/mobile/v1/me", {
+          headers: { authorization: `Bearer ${tutorDevice2.accessToken}` },
+        })
+      );
+      assert.equal(tutorMeRes.status, 200);
+      assertNoStore(tutorMeRes);
+      const tutorMe = await tutorMeRes.json();
+      assert.equal(tutorMe.userId, tutor.id);
+      assert.equal(tutorMe.displayName, "Tutor Principal");
+      assert.equal(tutorMe.schools.length, 2);
+      for (const s of tutorMe.schools) {
+        assert.deepEqual(s.portals, ["family"]);
+        assert.equal(
+          "institutionAccess" in s,
+          false,
+          "institutionAccess no debe exponerse a cuentas solo familiares"
+        );
+      }
+
+      // Cuenta con doble acceso (admin + alsoCoach + padre)
+      const dualSession = await (
+        await loginHandler(
+          jsonReq("http://localhost/api/mobile/v1/auth/login", "POST", {
+            email: dualUser.email,
+            password: secretPassword,
+          })
+        )
+      ).json();
+      const dualMe = await (
+        await meHandler(
+          new Request("http://localhost/api/mobile/v1/me", {
+            headers: { authorization: `Bearer ${dualSession.accessToken}` },
+          })
+        )
+      ).json();
+      assert.deepEqual(dualMe.schools, [
+        {
+          id: schoolA.id,
+          name: "Escuela A Test",
+          kind: "academy",
+          portals: ["family", "coach", "admin"],
+          institutionAccess: "active",
+        },
+      ]);
+
+      // Dueño con academia + liga
+      const ownerSession = await (
+        await loginHandler(
+          jsonReq("http://localhost/api/mobile/v1/auth/login", "POST", {
+            email: ownerUser.email,
+            password: secretPassword,
+          })
+        )
+      ).json();
+      const ownerMe = await (
+        await meHandler(
+          new Request("http://localhost/api/mobile/v1/me", {
+            headers: { authorization: `Bearer ${ownerSession.accessToken}` },
+          })
+        )
+      ).json();
+      assert.equal(ownerMe.schools.length, 2);
+      assert.deepEqual(ownerMe.schools[0].portals, ["admin", "owner"]);
+      assert.equal(ownerMe.schools[0].institutionAccess, "active");
+      assert.equal(ownerMe.schools[1].kind, "league");
+
+      // Membresía parent sin vínculos reales en guardianships -> schools vacío
+      const bareSession = await (
+        await loginHandler(
+          jsonReq("http://localhost/api/mobile/v1/auth/login", "POST", {
+            email: bareParentUser.email,
+            password: secretPassword,
+          })
+        )
+      ).json();
+      const bareMe = await (
+        await meHandler(
+          new Request("http://localhost/api/mobile/v1/me", {
+            headers: { authorization: `Bearer ${bareSession.accessToken}` },
+          })
+        )
+      ).json();
+      assert.deepEqual(bareMe.schools, []);
+    }
+
+    // 7. Pruebas de GET /family/agenda: filtros, hermanos, hijo sin convocatoria, aislamiento y cursor firmado
+    const alienSession = await (
+      await loginHandler(
+        jsonReq("http://localhost/api/mobile/v1/auth/login", "POST", {
+          email: alienTutor.email,
+          password: secretPassword,
+        })
+      )
+    ).json();
+
+    {
+      // Sin sesión -> 401
+      assert.equal(
+        (
+          await agendaHandler(
+            new Request(
+              `http://localhost/api/mobile/v1/family/agenda?schoolId=${schoolA.id}&from=2027-01-01&until=2027-01-20`
+            )
+          )
+        ).status,
+        401
+      );
+
+      // Fechas inválidas o intervalo fuera de [1, 31] días -> 422
+      for (const query of [
+        `schoolId=${schoolA.id}&from=2027-02-30&until=2027-03-05`,
+        `schoolId=${schoolA.id}&from=2027-01-10&until=2027-01-10`,
+        `schoolId=${schoolA.id}&from=2027-01-10&until=2027-01-09`,
+        `schoolId=${schoolA.id}&from=2027-01-01&until=2027-02-02`,
+      ]) {
+        const badRes = await agendaHandler(
+          new Request(
+            `http://localhost/api/mobile/v1/family/agenda?${query}`,
+            { headers: { authorization: `Bearer ${tutorDevice2.accessToken}` } }
+          )
+        );
+        assert.equal(badRes.status, 422, `Debió fallar con 422: ${query}`);
+      }
+
+      // Escuela no autorizada -> 403
+      const forbiddenSchool = await agendaHandler(
+        new Request(
+          `http://localhost/api/mobile/v1/family/agenda?schoolId=${schoolB.id}&from=2027-01-01&until=2027-01-20`,
+          { headers: { authorization: `Bearer ${alienSession.accessToken}` } }
+        )
+      );
+      assert.equal(forbiddenSchool.status, 403);
+
+      // Agenda de Escuela A para Tutor T
+      const agendaARes = await agendaHandler(
+        new Request(
+          `http://localhost/api/mobile/v1/family/agenda?schoolId=${schoolA.id}&from=2027-01-01&until=2027-01-31`,
+          { headers: { authorization: `Bearer ${tutorDevice2.accessToken}` } }
+        )
+      );
+      assert.equal(agendaARes.status, 200);
+      assertNoStore(agendaARes);
+      const agendaA = await agendaARes.json();
+      assert.equal(agendaA.nextCursor, null);
+      // 4 eventos activos en A1: training (08), matchMain (09 18:00), matchPartial (10 10:30), event (12 11:00)
+      // Excluye matchCanceled y matchAlienA2
+      assert.equal(agendaA.events.length, 4);
+      assert.deepEqual(
+        agendaA.events.map((e) => e.kind),
+        ["training", "match", "match", "event"]
+      );
+
+      const serialized = JSON.stringify(agendaA);
+      assert.equal(
+        serialized.includes("rsvpToken"),
+        false,
+        "No debe filtrar tokens mágicos"
+      );
+      assert.equal(
+        serialized.includes(teammateDual.id),
+        false,
+        "No debe incluir compañeros ajenos"
+      );
+      assert.equal(
+        serialized.includes(matchAlienA2.id),
+        false,
+        "No debe incluir equipos sin hijos vinculados"
+      );
+      assert.equal(
+        serialized.includes(matchCanceled.id),
+        false,
+        "No debe incluir partido cancelado como activo"
+      );
+
+      const mainEvent = agendaA.events.find((e) => e.id === matchMain.id);
+      assert.ok(mainEvent);
+      assert.equal(mainEvent.startsAtLocal, "2027-01-09T18:00:00");
+      assert.equal(mainEvent.timeZone, "America/Mexico_City");
+      assert.equal(mainEvent.title, "vs. Sol");
+      assert.equal(mainEvent.location, "Cancha 2");
+      assert.deepEqual(mainEvent.children, [
+        {
+          studentId: sibling1.id,
+          displayName: "Alex",
+          callupId: callupSib1.id,
+          rsvp: "pending",
+        },
+        {
+          studentId: sibling2.id,
+          displayName: "Sam",
+          callupId: callupSib2.id,
+          rsvp: "pending",
+        },
+      ]);
+
+      // Segundo partido: Alex convocado, Sam sin convocatoria (callupId y rsvp nulos juntos)
+      const partialEvent = agendaA.events.find((e) => e.id === matchPartial.id);
+      assert.ok(partialEvent);
+      assert.equal(partialEvent.title, "Visita a Norte");
+      assert.deepEqual(partialEvent.children, [
+        {
+          studentId: sibling1.id,
+          displayName: "Alex",
+          callupId: callupPartialSib1.id,
+          rsvp: "pending",
+        },
+        {
+          studentId: sibling2.id,
+          displayName: "Sam",
+          callupId: null,
+          rsvp: null,
+        },
+      ]);
+
+      // schoolId=all combina Escuela A y Escuela B autorizadas
+      const agendaAll = await (
+        await agendaHandler(
+          new Request(
+            "http://localhost/api/mobile/v1/family/agenda?schoolId=all&from=2027-01-01&until=2027-01-31",
+            { headers: { authorization: `Bearer ${tutorDevice2.accessToken}` } }
+          )
+        )
+      ).json();
+      assert.equal(agendaAll.events.length, 5);
+      const eventB = agendaAll.events.find((e) => e.id === matchB1.id);
+      assert.ok(eventB);
+      assert.equal(eventB.children[0].callupId, callupChildB.id);
+
+      // Paginación por cursor (> 50 eventos) y rechazo de cursor de otro usuario o filtro distinto
+      const extraSessions = Array.from({ length: 51 }, (_, idx) => ({
+        schoolId: schoolB.id,
+        teamId: teamB1.id,
+        kind: "training",
+        title: `Sesión lote ${idx + 1}`,
+        startsAt: new Date(
+          `2027-02-${String((idx % 20) + 1).padStart(2, "0")}T${String(
+            8 + (idx % 10)
+          ).padStart(2, "0")}:00:00`
+        ),
+      }));
+      await tx.insert(schema.trainingSessions).values(extraSessions);
+
+      const page1Res = await agendaHandler(
+        new Request(
+          `http://localhost/api/mobile/v1/family/agenda?schoolId=${schoolB.id}&from=2027-02-01&until=2027-02-28`,
+          { headers: { authorization: `Bearer ${tutorDevice2.accessToken}` } }
+        )
+      );
+      const page1 = await page1Res.json();
+      assert.equal(page1.events.length, 50);
+      assert.ok(page1.nextCursor);
+
+      // Cursor usado con otro schoolId -> 422
+      const mismatchedFilterCursor = await agendaHandler(
+        new Request(
+          `http://localhost/api/mobile/v1/family/agenda?schoolId=all&from=2027-02-01&until=2027-02-28&cursor=${encodeURIComponent(
+            page1.nextCursor
+          )}`,
+          { headers: { authorization: `Bearer ${tutorDevice2.accessToken}` } }
+        )
+      );
+      assert.equal(mismatchedFilterCursor.status, 422);
+
+      const page2Res = await agendaHandler(
+        new Request(
+          `http://localhost/api/mobile/v1/family/agenda?schoolId=${schoolB.id}&from=2027-02-01&until=2027-02-28&cursor=${encodeURIComponent(
+            page1.nextCursor
+          )}`,
+          { headers: { authorization: `Bearer ${tutorDevice2.accessToken}` } }
+        )
+      );
+      const page2 = await page2Res.json();
+      assert.equal(page2.events.length, 1);
+      assert.equal(page2.nextCursor, null);
+    }
+
+    // 8. Pruebas de PUT /family/callups/{callupId}/response (Caso C completo)
+    {
+      // schoolId: "all" en escritura -> 422
+      const allWrite = await callupResponseHandler(
+        jsonReq(
+          `http://localhost/api/mobile/v1/family/callups/${callupSib1.id}/response`,
+          "PUT",
+          { schoolId: "all", rsvp: "yes" },
+          { authorization: `Bearer ${tutorDevice2.accessToken}` }
+        ),
+        { params: Promise.resolve({ callupId: callupSib1.id }) }
+      );
+      assert.equal(allWrite.status, 422);
+
+      // Escuela incorrecta -> 404 sin tocar filas
+      const wrongSchool = await callupResponseHandler(
+        jsonReq(
+          `http://localhost/api/mobile/v1/family/callups/${callupSib1.id}/response`,
+          "PUT",
+          { schoolId: schoolB.id, rsvp: "yes" },
+          { authorization: `Bearer ${tutorDevice2.accessToken}` }
+        ),
+        { params: Promise.resolve({ callupId: callupSib1.id }) }
+      );
+      assert.equal(wrongSchool.status, 404);
+
+      // Tutor ajeno -> 404 sin tocar filas
+      const alienAttempt = await callupResponseHandler(
+        jsonReq(
+          `http://localhost/api/mobile/v1/family/callups/${callupSib1.id}/response`,
+          "PUT",
+          { schoolId: schoolA.id, rsvp: "yes" },
+          { authorization: `Bearer ${alienSession.accessToken}` }
+        ),
+        { params: Promise.resolve({ callupId: callupSib1.id }) }
+      );
+      assert.equal(alienAttempt.status, 404);
+
+      // Partido cancelado -> 404 sin tocar filas
+      const canceledAttempt = await callupResponseHandler(
+        jsonReq(
+          `http://localhost/api/mobile/v1/family/callups/${callupCanceledSib1.id}/response`,
+          "PUT",
+          { schoolId: schoolA.id, rsvp: "yes" },
+          { authorization: `Bearer ${tutorDevice2.accessToken}` }
+        ),
+        { params: Promise.resolve({ callupId: callupCanceledSib1.id }) }
+      );
+      assert.equal(canceledAttempt.status, 404);
+
+      // Compañero del mismo equipo pero de otro tutor -> 404
+      const teammateAttempt = await callupResponseHandler(
+        jsonReq(
+          `http://localhost/api/mobile/v1/family/callups/${callupTeammate.id}/response`,
+          "PUT",
+          { schoolId: schoolA.id, rsvp: "yes" },
+          { authorization: `Bearer ${tutorDevice2.accessToken}` }
+        ),
+        { params: Promise.resolve({ callupId: callupTeammate.id }) }
+      );
+      assert.equal(teammateAttempt.status, 404);
+
+      // Verificar que callupSib1 sigue pending tras todos los rechazos
+      const untouched = await tx.query.callups.findFirst({
+        where: eq(schema.callups.id, callupSib1.id),
+      });
+      assert.equal(untouched.rsvp, "pending");
+      assert.equal(untouched.respondedAt, null);
+
+      // Responder Sí por Hermano 1 (Alex)
+      globalThis.revalidatedPaths = [];
+      const yesRes = await callupResponseHandler(
+        jsonReq(
+          `http://localhost/api/mobile/v1/family/callups/${callupSib1.id}/response`,
+          "PUT",
+          { schoolId: schoolA.id, rsvp: "yes" },
+          { authorization: `Bearer ${tutorDevice2.accessToken}` }
+        ),
+        { params: Promise.resolve({ callupId: callupSib1.id }) }
+      );
+      assert.equal(yesRes.status, 200);
+      assertNoStore(yesRes);
+      const yesBody = await yesRes.json();
+      assert.equal(yesBody.callupId, callupSib1.id);
+      assert.equal(yesBody.rsvp, "yes");
+      assert.ok(yesBody.respondedAt.endsWith("Z"));
+      assert.deepEqual(globalThis.revalidatedPaths, [
+        "/padres",
+        "/padres/agenda",
+      ]);
+
+      // Repetir Sí por Hermano 1 conserva exactamente respondedAt y no reemite efectos
+      globalThis.revalidatedPaths = [];
+      await new Promise((r) => setTimeout(r, 15));
+      const repeatRes = await callupResponseHandler(
+        jsonReq(
+          `http://localhost/api/mobile/v1/family/callups/${callupSib1.id}/response`,
+          "PUT",
+          { schoolId: schoolA.id, rsvp: "yes" },
+          { authorization: `Bearer ${tutorDevice2.accessToken}` }
+        ),
+        { params: Promise.resolve({ callupId: callupSib1.id }) }
+      );
+      assert.equal(repeatRes.status, 200);
+      const repeatBody = await repeatRes.json();
+      assert.equal(
+        repeatBody.respondedAt,
+        yesBody.respondedAt,
+        "Repetir la misma respuesta no debe cambiar respondedAt"
+      );
+      assert.deepEqual(globalThis.revalidatedPaths, []);
+
+      // Hermano 2 (Sam) permanece pending
+      const samRow = await tx.query.callups.findFirst({
+        where: eq(schema.callups.id, callupSib2.id),
+      });
+      assert.equal(samRow.rsvp, "pending");
+      assert.equal(samRow.respondedAt, null);
+
+      // Cambiar desde el servicio web compartido a "no" y verificar lectura en API móvil
+      const webApplied = await respondToCallup(tutor.id, callupSib1.id, "no");
+      assert.equal(webApplied, true);
+
+      const refreshedAgenda = await (
+        await agendaHandler(
+          new Request(
+            `http://localhost/api/mobile/v1/family/agenda?schoolId=${schoolA.id}&from=2027-01-01&until=2027-01-31`,
+            { headers: { authorization: `Bearer ${tutorDevice2.accessToken}` } }
+          )
+        )
+      ).json();
+      const refreshedMatch = refreshedAgenda.events.find(
+        (e) => e.id === matchMain.id
+      );
+      assert.deepEqual(refreshedMatch.children, [
+        {
+          studentId: sibling1.id,
+          displayName: "Alex",
+          callupId: callupSib1.id,
+          rsvp: "no",
+        },
+        {
+          studentId: sibling2.id,
+          displayName: "Sam",
+          callupId: callupSib2.id,
+          rsvp: "pending",
+        },
+      ]);
+    }
+
+    console.log(
+      "API móvil v1 (M1 y M2): RLS, sesiones rotatorias, detección de reúso, límites 429, /me, agenda con cursor firmado y convocatorias de hermanos verificados en PostgreSQL local con rollback."
+    );
+    throw rollbackSignal;
+  });
+} catch (error) {
+  if (error !== rollbackSignal) {
+    throw error;
+  }
+} finally {
+  delete globalThis.mobileTestDb;
+  delete globalThis.revalidatedPaths;
+  await client.end();
+}
