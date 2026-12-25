@@ -3,10 +3,12 @@ import 'package:escuelitas_fut/app/session_controller.dart';
 import 'package:escuelitas_fut/core/config/api_config.dart';
 import 'package:escuelitas_fut/core/network/api_client.dart';
 import 'package:escuelitas_fut/core/storage/secure_token_store.dart';
+import 'package:escuelitas_fut/core/time/school_time.dart';
 import 'package:escuelitas_fut/features/auth/data/auth_repository.dart';
 import 'package:escuelitas_fut/features/coach/data/coach_repository.dart';
 import 'package:escuelitas_fut/features/family/data/family_agenda_repository.dart';
 import 'package:escuelitas_fut/features/family/data/family_portal_repository.dart';
+import 'package:escuelitas_fut/shared/attendance.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -91,7 +93,9 @@ void main() {
       await tester.pumpAndSettle();
 
       Future<void> tap(Finder finder) async {
-        await tester.ensureVisible(finder);
+        await Scrollable.ensureVisible(tester.element(finder), alignment: 0.5);
+        await tester.pumpAndSettle();
+        expect(finder.hitTestable(), findsOneWidget);
         await tester.tap(finder);
         await tester.pumpAndSettle();
       }
@@ -167,6 +171,21 @@ void main() {
         notices.items.where((notice) => notice.title == 'Falta registrada'),
         hasLength(previousAbsences + 1),
       );
+      final dates = SchoolDateWindow.aroundNow();
+      final agenda = await HttpFamilyAgendaRepository(tutorApi).fetchAgenda(
+        schoolId: schoolId,
+        from: dates.fromYmd,
+        until: dates.untilYmd,
+      );
+      final training = agenda.events.singleWhere(
+        (event) => event.id == '00000000-0000-4000-8000-000000000801',
+      );
+      final alexAttendance = training.children.singleWhere(
+        (child) => child.studentId == '00000000-0000-4000-8000-000000000501',
+      );
+      expect(alexAttendance.attendance, AttendanceMark.absent);
+      expect(training.children, hasLength(2));
+
       await tutor.logout();
       await session.logout();
       await tester.pumpAndSettle();

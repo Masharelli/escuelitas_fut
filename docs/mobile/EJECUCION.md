@@ -71,11 +71,11 @@ Actualizar esta tabla y las casillas del [plan](README.md) al terminar cada entr
 | Entrega | Estado | Evidencia pendiente |
 | --- | --- | --- |
 | M0 | Parcial | Arranque en iOS. Faltan Xcode completo, un runtime de simulador y CocoaPods. Android 15 configurado. |
-| M1 | Parcial | Restauración con Keychain y Keystore reales. |
+| M1 | Parcial | Android Keystore verificado en emulador. Falta probar Keychain y el recorrido en teléfonos. |
 | M2 | Parcial | Recorrido A–C completo en iOS y dos teléfonos. El emulador Android cubre acceso, selección de escuela y respuesta por un hermano. |
 | M3 | Parcial | Recorrido familiar completo en dispositivos, acceso con Google, baja de cuenta y enlaces que abran la app. La invitación del personal está en M4. |
 | M4 | Parcial | Ejecución en iOS y validación con dispositivos físicos. |
-| M5 | Pendiente | Pruebas A–F y K, dispositivos físicos, privacidad y piloto. |
+| M5 | Parcial | QA local de A–F y actualización Android. Faltan iOS, teléfonos físicos, enlaces verificados y controles de publicación. |
 | M6 | Pendiente | Prueba G con Stripe de prueba y conciliación. |
 | M7 | Pendiente | Resultados separados por M7a, M7b y M7c. Pruebas H–I. |
 | M8 | Pendiente | Prueba J e inventario de rutas actualizado. |
@@ -182,3 +182,11 @@ cd mobile && flutter test test/live_backend_e2e_test.dart --dart-define=RUN_LIVE
 **Correcciones durante QA.** La recarga de la agenda tras guardar reasignaba su Future dentro de un callback que devolvía ese Future. Ahora actualiza el estado de forma síncrona. La prueba del hito A desplaza la agenda hasta el partido para acomodar la pantalla del emulador.
 
 **Pendientes.** Xcode completo, el runtime del simulador y CocoaPods. Las invitaciones de correo y WhatsApp siguen abriendo la web. La aceptación móvil usa el enlace pegado o una ruta ya entregada a Flutter. Completar en M5 los controles de privacidad, VoiceOver y TalkBack, y las pruebas físicas del piloto. El piloto y la distribución siguen pendientes.
+
+### Avance del 25 de diciembre de 2026 · M5 validación del piloto
+
+**Revisión.** Rama `app-movil`, sobre `7ff2851`. Validación con PostgreSQL aislado, datos sintéticos, Next.js local y un segundo emulador Android 15. Se ajustaron las pruebas y la documentación. El alcance y el detalle de cada prueba están en el [informe M5](../qa/mobile/m5-piloto.md).
+
+**Resultado.** Pasan tres recorridos en Android y el recorrido Flutter ↔ web. Se comprobaron el guardado y lectura de asistencia, la invitación concurrente, los avisos por alcance, la conservación de sesión al actualizar dos APK de depuración y el cierre de sesión. Se compiló e inspeccionó un APK `release` local.
+
+**Para cerrar M5.** Probar en iOS y teléfonos físicos, habilitar enlaces verificados en el dominio de pruebas, preparar privacidad, soporte y baja de cuenta, y verificar firma de distribución y controles de piloto antes de habilitar canales de tiendas.

@@ -14,6 +14,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/io_client.dart';
 
+const _qaOrigin = String.fromEnvironment(
+  'QA_ORIGIN',
+  defaultValue: 'http://127.0.0.1:3000',
+);
+
 const bool _runLiveE2e = bool.fromEnvironment('RUN_LIVE_E2E');
 
 void main() {
@@ -23,6 +28,13 @@ void main() {
       if (!_runLiveE2e) {
         return;
       }
+
+      final origin = Uri.parse(_qaOrigin);
+      expect(
+        origin.host,
+        isIn(['127.0.0.1', 'localhost', '::1']),
+        reason: 'El recorrido solo puede usar cuentas y datos locales de QA.',
+      );
 
       tester.view.physicalSize = const Size(1170, 2532);
       tester.view.devicePixelRatio = 3.0;
@@ -36,7 +48,7 @@ void main() {
       HttpOverrides.global = null;
       final rawIoClient = HttpClient();
       final flutterHttpClient = IOClient(rawIoClient);
-      final webSession = _NextWebSessionClient('http://127.0.0.1:3000');
+      final webSession = _NextWebSessionClient(_qaOrigin);
 
       try {
         final scenarioFile = File('../.local/mobile-qa-scenario.json');
@@ -74,9 +86,9 @@ void main() {
           'Por confirmar',
         );
 
-        // 2. Arrancar la app Flutter real conectada a http://127.0.0.1:3000/api/mobile/v1
+        // 2. Arrancar Flutter contra el mismo servidor que la web
         final apiConfig = ApiConfig.fromEnvironment(
-          overrideUrl: 'http://127.0.0.1:3000/api/mobile/v1',
+          overrideUrl: '$_qaOrigin/api/mobile/v1',
           releaseModeOverride: false,
         );
         final tokenStore = InMemoryTokenStore();
@@ -331,7 +343,7 @@ void main() {
         await open(find.byKey(const Key('no-access-invitation-button')));
         await tester.enterText(
           find.byKey(const Key('invitation-link-field')),
-          'http://127.0.0.1:3000/invitacion/qa-inv-vigente-0001',
+          '$_qaOrigin/invitacion/qa-inv-vigente-0001',
         );
         await open(find.byKey(const Key('invitation-open-button')));
         await _waitFor(

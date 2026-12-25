@@ -99,6 +99,8 @@ Cada entrega incluye servidor, interfaz y pruebas salvo donde se indique otra co
 
 ### M5 · Validar el piloto
 
+La [validación local de M5](../qa/mobile/m5-piloto.md) documenta los casos que pasaron, la cobertura parcial y los bloqueos para distribuir.
+
 - [ ] Ejecutar pruebas A–F de la matriz, revisar accesibilidad, permisos y privacidad de M9 y medir errores por versión sin información personal. Mantener en web las funciones aún no implementadas, sin enlazar a compras institucionales.
 - [ ] Instalar una compilación firmada por plataforma en dispositivos físicos de prueba. Ensayar actualización y cierre de sesión. Preparar TestFlight y pista interna de Play. No distribuir a terceros sin autorización. Corregir bloqueos antes de expandir.
 
