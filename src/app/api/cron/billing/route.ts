@@ -1,17 +1,14 @@
-import { timingSafeEqual } from "node:crypto";
 import { eq } from "drizzle-orm";
 
 import { db } from "@/db";
 import { schools } from "@/db/schema";
 import { billingDate } from "@/lib/billing-rules";
+import { isAuthorizedCron } from "@/lib/cron-auth";
 import { generateAnnualRenewals, generateMonthlyCharges } from "@/lib/recurring-billing";
 import { chargeAutopayForPeriod } from "@/lib/stripe";
 
 export async function GET(request: Request) {
-  const secret = process.env.CRON_SECRET;
-  const header = Buffer.from(request.headers.get("authorization") ?? "");
-  const expected = Buffer.from(`Bearer ${secret ?? ""}`);
-  if (!secret || header.length !== expected.length || !timingSafeEqual(header, expected)) {
+  if (!isAuthorizedCron(request)) {
     return new Response("No autorizado", { status: 401 });
   }
 

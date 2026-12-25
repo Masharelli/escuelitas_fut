@@ -209,6 +209,59 @@ try {
     await deleteMatchEvent(event.id, school.id, otherMatch.id);
     assert.equal(await tx.query.matchEvents.findFirst({ where: eq(schema.matchEvents.id, event.id) }), undefined);
 
+    const { sendPendingCallupReminders } = await import("@/lib/callup-reminders");
+    const { GET: callupRemindersCron } = await import("@/app/api/cron/callup-reminders/route");
+    const cronUrl = "http://localhost/api/cron/callup-reminders";
+    assert.equal((await callupRemindersCron(new Request(cronUrl))).status, 401);
+
+    const reminderRun = new Date("2040-04-10T14:00:00Z");
+    const kickoff = (hours) => new Date(reminderRun.getTime() + hours * 60 * 60 * 1000);
+    const reminderMatches = await tx.insert(schema.matches).values([
+      { opponentName: "Rival próximo", kickoffAt: kickoff(36), status: "scheduled" },
+      { opponentName: "Rival lejano", kickoffAt: kickoff(37), status: "scheduled" },
+      { opponentName: "Rival anterior", kickoffAt: reminderRun, status: "scheduled" },
+      { opponentName: "Rival pospuesto", kickoffAt: kickoff(10), status: "postponed" },
+      { opponentName: "Rival cancelado", kickoffAt: kickoff(10), status: "canceled" },
+      { opponentName: "Rival respondido", kickoffAt: kickoff(10), status: "scheduled" },
+    ].map((game) => ({ schoolId: school.id, teamId: team.id, ...game }))).returning();
+    const [upcoming, distant, , , , answered] = reminderMatches;
+    await setCallups({ schoolId: school.id, matchId: upcoming.id }, [student.id, teammate.id]);
+    for (const game of reminderMatches.slice(1)) {
+      await setCallups({ schoolId: school.id, matchId: game.id }, [student.id]);
+    }
+    await tx.update(schema.callups).set({ rsvp: "no", respondedAt: reminderRun })
+      .where(eq(schema.callups.matchId, answered.id));
+    await tx.insert(schema.guardianships).values({ userId: otherUser.id, studentId: foreignStudent.id });
+
+    assert.equal(await sendPendingCallupReminders(reminderRun), 1);
+    assert.equal(await sendPendingCallupReminders(reminderRun), 0);
+    const { getMyNotifications } = await import("@/lib/notifications");
+    const [reminder, ...duplicates] = await getMyNotifications(user.id, 40, [school.id]);
+    assert.equal(duplicates.length, 0);
+    assert.equal(reminder.title, "Convocatoria pendiente · Rival próximo");
+    assert.equal(reminder.link, `/padres/agenda?tipo=partidos#partido-${upcoming.id}`);
+    assert.equal(reminder.readAt, null);
+    assert.deepEqual(await getMyNotifications(user.id, 40, [foreignSchool.id]), []);
+    assert.deepEqual(await getMyNotifications(otherUser.id), []);
+
+    // El cron usa la hora real y el mismo secreto que el proceso de cobros.
+    const [liveMatch] = await tx.update(schema.matches).set({ kickoffAt: new Date(Date.now() + 60 * 60 * 1000) })
+      .where(eq(schema.matches.id, distant.id)).returning();
+    const previousCronSecret = process.env.CRON_SECRET;
+    try {
+      process.env.CRON_SECRET = "secreto-local-de-prueba";
+      const cronRequest = (token) => new Request(cronUrl, { headers: { authorization: `Bearer ${token}` } });
+      assert.equal((await callupRemindersCron(cronRequest("secreto-local-de-fallas"))).status, 401);
+      assert.equal((await getMyNotifications(user.id)).length, 1);
+      const response = await callupRemindersCron(cronRequest(process.env.CRON_SECRET));
+      assert.equal(response.status, 200);
+      assert.ok((await getMyNotifications(user.id)).some((notice) =>
+        notice.link === `/padres/agenda?tipo=partidos#partido-${liveMatch.id}`));
+    } finally {
+      if (previousCronSecret === undefined) delete process.env.CRON_SECRET;
+      else process.env.CRON_SECRET = previousCronSecret;
+    }
+
     const [season] = await tx.insert(schema.seasons).values({ schoolId: school.id, name: "Check" }).returning();
     const [home, away, unrelated] = await tx.insert(schema.leagueTeams).values(["Home", "Away", "Other"].map((name) => ({ schoolId: school.id, name }))).returning();
     const [player, unrelatedPlayer] = await tx.insert(schema.rosterPlayers).values([home, unrelated].map((t) => ({ schoolId: school.id, teamId: t.id, name: "Test" }))).returning();
@@ -550,7 +603,7 @@ try {
   });
 } catch (error) {
   if (error !== rollback) throw error;
-  console.log("Seguridad: roles, precios, becas, calendario de cuotas, autopago simulado, historial, avisos e invitaciones comprobados en Postgres local con rollback.");
+  console.log("Seguridad: permisos, cobros, avisos, recordatorios e invitaciones comprobados en Postgres local con rollback.");
 } finally {
   delete globalThis.securityDb;
   delete globalThis.securitySession;
