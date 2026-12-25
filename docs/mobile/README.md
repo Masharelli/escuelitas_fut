@@ -88,7 +88,7 @@ Cada entrega incluye servidor, interfaz y pruebas salvo donde se indique otra co
 ### M3 · Acceso y experiencia completa de familias
 
 - [ ] Registro, recuperación, restablecimiento, Google si corresponde, aceptación de invitación y cuenta sin vínculo. Adaptar `src/app/(auth)/`, `password-reset.ts`, `invitations.ts` y `staff-invitations.ts`. Conservar los 15 minutos de restablecimiento y los siete días de invitación. Las invitaciones del personal exigen correo destinatario. Las de tutor se consumen por token válido con sesión. Evitar equiparar las dos reglas.
-- [ ] Completar Inicio, fichas, estadísticas, becas, agenda con filtros, mapas, uniforme, resultados y tablas. Añadir bandeja, contador y marcar leídos por alcance con `notifications.ts`. Implementar Pagos en consulta con cargos, vencimientos, historial, estado de autopago y contacto de escuela.
+- [x] Completar Inicio, fichas, estadísticas, becas, agenda con filtros, mapas, uniforme, resultados y tablas. Añadir bandeja, contador y marcar leídos por alcance con `notifications.ts`. Implementar Pagos en consulta con cargos, vencimientos, historial, estado de autopago y contacto de escuela.
 - [ ] Verificar enlaces recibidos por correo y WhatsApp, dos escuelas, hijo sin equipo, usuario sin hijos y cuenta con doble función. Probar sesión vencida, invitación revocada y token ya usado. Incluir gestión de cuenta y privacidad de M9 antes de permitir altas en una distribución.
 
 ### M4 · Entrenadores y personal

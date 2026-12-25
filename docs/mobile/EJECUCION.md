@@ -71,9 +71,9 @@ Actualizar esta tabla y las casillas del [plan](README.md) al terminar cada entr
 | Entrega | Estado | Evidencia pendiente |
 | --- | --- | --- |
 | M0 | Parcial | Arranque en iOS y Android. Faltan Xcode completo, CocoaPods y SDK de Android. |
-| M1 | Parcial | Restauración con Keychain y Keystore reales. Restablecer la contraseña desde el formulario web con una sesión móvil abierta. |
+| M1 | Parcial | Restauración con Keychain y Keystore reales. |
 | M2 | Parcial | Recorrido A–C en simulador iOS y emulador Android, y con dos teléfonos. |
-| M3 | Pendiente | Invitaciones, recuperación, cuenta, avisos y consulta familiar. |
+| M3 | Parcial | Recorrido en simuladores. Acceso con Google, baja de cuenta, invitación del personal y enlaces que abran la app. |
 | M4 | Pendiente | Equipos, pase de lista, avisos y alcance por rol. |
 | M5 | Pendiente | Pruebas A–F y K, dispositivos físicos, privacidad y piloto. |
 | M6 | Pendiente | Prueba G con Stripe de prueba y conciliación. |
@@ -125,3 +125,34 @@ cd mobile && flutter test test/live_backend_e2e_test.dart --dart-define=RUN_LIVE
 **Por decidir.** Los identificadores `mx.escuelitasfut.escuelitasFut` (iOS) y `mx.escuelitasfut.escuelitas_fut` (Android) son provisionales. La versión `release` de Android firma con la llave de depuración. Ambos deben definirse antes de distribuir.
 
 **Siguiente paso.** Con las herramientas instaladas, ejecutar `flutter test integration_test -d "$DEVICE_ID"` en ambos sistemas y repetir A–C para cerrar el hito A. Sin depender de eso puede comenzar M3 por el contrato y servidor de invitaciones familiares (`/family/invitations/accept`), seguido de `/family/home`.
+
+### Avance del 25 de diciembre de 2026 · M3 familias
+
+**Revisión.** Rama `app-movil`, servidor en `20eb717`. Mismo ambiente que el avance anterior. Sin migraciones nuevas.
+
+**Servidor.** `auth/register`, `auth/password/forgot`, `family/{home,children,charges,standings}`, `family/invitations/{preview,accept}`, `notifications`, `notifications/read` e `images`. La web y la API comparten alta de cuentas, firma de imágenes y consulta de agenda.
+
+**App.** Navegación Inicio, Mis hijos, Agenda y Pagos, campana de avisos, ficha del hijo, tabla de posiciones, registro, recuperación e invitación. La agenda agrega estado del partido, marcador, uniforme y mapa.
+
+| Comprobación | Resultado |
+| --- | --- |
+| `npm run lint`, `npx tsc --noEmit`, `check:supabase`, `check:security` | Pasan |
+| `npm run test:mobile-api` | Pasa. Aislamiento familiar, invitación vigente, repetida, ajena, vencida y revocada, y cierre de la sesión móvil al restablecer la contraseña (a nivel de servicio) |
+| `npm run build` en copia aislada | Pasa |
+| Redocly sobre `openapi.yaml` | Válido, con 5 advertencias |
+| `dart format`, `flutter analyze` | Sin cambios ni avisos |
+| `flutter test` | 16 pasan. El recorrido en vivo se omite sin `RUN_LIVE_E2E` y cuenta como aprobado |
+| Recorrido en vivo | Pasa. Agrega Inicio, Pagos, ficha, avisos y una cuenta sin escuelas que acepta una invitación |
+| Revisión visual | Diez pantallas renderizadas a 360 × 760 con texto a 100 % y 160 %, sin desbordes. No sustituye al teléfono |
+| `flutter test integration_test` | **No ejecutado.** No hay simulador ni emulador |
+
+**Decisiones.**
+
+- La ficha móvil omite CURP, domicilio y notas internas. La web sí muestra CURP y domicilio.
+- Pagos es solo consulta. El cobro llega en M6.
+- La invitación se vincula solo tras confirmar. El enlace se pega en la app: los enlaces de correo y WhatsApp aún abren la web. El de restablecer contraseña también.
+- La invitación pendiente vive en memoria: si se cierra la app antes de aceptarla hay que volver a pegar el enlace.
+
+**Falta en M3.** Acceso con Google (decidir si se activa. En iOS puede obligar a ofrecer una alternativa equivalente), baja de cuenta desde la app (definir qué se conserva, obligatoria antes de distribuir), invitación del personal (M4) y Universal Links y App Links (requieren dominio y certificados). La foto privada se probó en la API, no con una imagen real en la app.
+
+**Siguiente paso.** M4 por el contrato de equipos asignados y pase de lista. En paralelo, instalar simuladores para cerrar A–C y M3.

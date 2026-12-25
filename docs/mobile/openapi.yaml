@@ -673,8 +673,8 @@ components:
       required: [children, nextCharge, pendingCallup, upcoming, unreadNotifications]
       properties:
         children: {type: array, items: {$ref: '#/components/schemas/ChildSummary'}}
-        nextCharge: {nullable: true, allOf: [{$ref: '#/components/schemas/Charge'}]}
-        pendingCallup: {nullable: true, allOf: [{$ref: '#/components/schemas/PendingCallup'}]}
+        nextCharge: {type: object, nullable: true, allOf: [{$ref: '#/components/schemas/Charge'}]}
+        pendingCallup: {type: object, nullable: true, allOf: [{$ref: '#/components/schemas/PendingCallup'}]}
         upcoming: {type: array, items: {$ref: '#/components/schemas/UpcomingEvent'}}
         unreadNotifications: {type: integer}
     StandingRow:
