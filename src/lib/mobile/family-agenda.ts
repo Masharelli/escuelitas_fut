@@ -1,5 +1,10 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { and, inArray } from "drizzle-orm";
 import { z } from "zod";
+
+import { db } from "@/db";
+import { attendance } from "@/db/schema";
+import type { AttendanceStatus } from "@/lib/attendance";
 
 import { getFamilyAgenda, locationHref } from "@/app/padres/agenda/data";
 import { requireFamilyScope } from "@/lib/mobile/family-scope";
@@ -15,6 +20,7 @@ export type MobileAgendaEventKind = "match" | "training" | "event";
 export type MobileAgendaChildEntry = {
   studentId: string;
   displayName: string;
+  attendanceStatus?: AttendanceStatus;
   callupId: string | null;
   rsvp: "pending" | "yes" | "no" | null;
 };
@@ -83,7 +89,7 @@ function cursorSecret(): string {
   return secret;
 }
 
-function parseStrictCalendarDate(ymd: string): {
+export function parseStrictCalendarDate(ymd: string): {
   civilStart: Date;
   utcMidnightMs: number;
 } | null {
@@ -308,6 +314,19 @@ export async function listMobileFamilyAgenda(
     }
   }
 
+  const sessionIds = rawEvents.filter((event) => event.kind !== "match").map((event) => event.id);
+  const marks = sessionIds.length ? await db.query.attendance.findMany({
+    where: and(
+      inArray(attendance.schoolId, targetSchoolIds),
+      inArray(attendance.sessionId, sessionIds),
+      inArray(attendance.studentId, scopedChildren.map((child) => child.id)),
+    ),
+    columns: { schoolId: true, sessionId: true, studentId: true, status: true },
+  }) : [];
+  const marksByChild = new Map(marks.map((mark) => [
+    JSON.stringify([mark.schoolId, mark.sessionId, mark.studentId]), mark.status,
+  ]));
+
   const mapped: MobileAgendaEvent[] = [];
 
   for (const event of rawEvents) {
@@ -325,8 +344,11 @@ export async function listMobileFamilyAgenda(
               : undefined
             : callupBySessionStudent.get(`${event.id}:${child.id}`);
 
+        const attendanceStatus = event.kind === "match" ? undefined :
+          marksByChild.get(JSON.stringify([event.schoolId, event.id, child.id]));
         return {
           studentId: child.id,
+          ...(attendanceStatus ? { attendanceStatus } : {}),
           displayName,
           callupId: callup ? callup.id : null,
           rsvp: callup ? callup.rsvp : null,

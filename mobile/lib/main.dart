@@ -8,6 +8,7 @@ import 'core/config/api_config.dart';
 import 'core/network/api_client.dart';
 import 'core/storage/secure_token_store.dart';
 import 'features/auth/data/auth_repository.dart';
+import 'features/coach/data/coach_repository.dart';
 import 'features/family/data/family_agenda_repository.dart';
 import 'features/family/data/family_portal_repository.dart';
 
@@ -54,6 +55,7 @@ Future<void> main() async {
       sessionController: sessionController,
       familyAgendaRepository: familyAgendaRepository,
       familyPortalRepository: HttpFamilyPortalRepository(apiClient),
+      coachRepository: CoachRepository(apiClient),
     ),
   );
 }

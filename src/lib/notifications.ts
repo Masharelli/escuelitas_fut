@@ -42,11 +42,12 @@ export async function guardiansOfStudent(
 
 /** Mapa studentId → tutores, en UNA sola consulta (para lotes de cargos). */
 export async function guardiansOfStudents(
-  studentIds: string[]
+  studentIds: string[],
+  executor: Pick<typeof db, "query"> = db,
 ): Promise<Map<string, Recipient[]>> {
   const map = new Map<string, Recipient[]>();
   if (studentIds.length === 0) return map;
-  const rows = await db.query.guardianships.findMany({
+  const rows = await executor.query.guardianships.findMany({
     where: inArray(guardianships.studentId, studentIds),
     with: { user: { columns: { id: true, email: true } } },
   });
@@ -59,9 +60,10 @@ export async function guardiansOfStudents(
 }
 
 /** Tutores de los alumnos activos de un equipo, sin repetir usuario. */
-export async function guardiansOfTeam(teamId: string): Promise<Recipient[]> {
+export async function guardiansOfTeam(teamId: string, schoolId?: string): Promise<Recipient[]> {
   const roster = await db.query.students.findMany({
-    where: and(eq(students.teamId, teamId), eq(students.status, "active")),
+    where: and(eq(students.teamId, teamId), eq(students.status, "active"),
+      schoolId ? eq(students.schoolId, schoolId) : undefined),
     columns: { id: true },
   });
   const byStudent = await guardiansOfStudents(roster.map((s) => s.id));
@@ -84,20 +86,34 @@ export async function notifyUsers(
   recipients: Recipient[],
   payload: NotifyPayload
 ): Promise<void> {
-  if (recipients.length === 0) return;
+  await insertNotifications(recipients, payload);
+  await emailNotifications(recipients, payload);
+}
 
-  await db.insert(notifications).values(
-    recipients.map((r) => ({
+export async function insertNotifications(
+  recipients: Recipient[],
+  payload: NotifyPayload,
+  executor: Pick<typeof db, "insert"> = db,
+): Promise<void> {
+  const userIds = [...new Set(recipients.map((r) => r.userId))];
+  if (!userIds.length) return;
+  await executor.insert(notifications).values(
+    userIds.map((userId) => ({
       schoolId: payload.schoolId,
-      userId: r.userId,
+      userId,
       type: payload.type,
       title: payload.title,
       body: payload.body,
       link: payload.link ?? null,
     }))
   );
+}
 
-  if (emailEnabled()) {
+export async function emailNotifications(
+  recipients: Recipient[],
+  payload: NotifyPayload,
+): Promise<void> {
+  if (recipients.length && emailEnabled()) {
     const html = renderEmail(payload.title, payload.body, payload.link);
     await sendEmails(
       recipients.flatMap((r) =>

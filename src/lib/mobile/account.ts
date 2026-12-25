@@ -126,7 +126,7 @@ export async function getMobileAccount(
     if (!school) continue;
     const entry = ensureEntry(school);
 
-    if (hasCoachAccess(member)) {
+    if (school.kind === "academy" && hasCoachAccess(member)) {
       entry.portals.add("coach");
     }
     if (member.role === "admin" || member.role === "owner") {

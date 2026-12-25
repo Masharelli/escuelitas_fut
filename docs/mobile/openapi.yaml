@@ -1,9 +1,9 @@
 openapi: 3.0.3
 info:
   title: Escuelitas Fut · API móvil v1
-  version: 0.2.0
+  version: 0.3.0
   description: >
-    Contrato de M1 a M3 implementado bajo /api/mobile/v1.
+    Contrato de M1 a M4 implementado bajo /api/mobile/v1.
     Toda respuesta privada usa Cache-Control private, no-store.
     Los identificadores y ejemplos son ficticios.
 servers:
@@ -133,6 +133,10 @@ paths:
                     startsAtLocal: '2027-01-09T18:00:00'
                     timeZone: America/Mexico_City
                     location: Cancha 2
+                    mapUrl: null
+                    requiredUniform: null
+                    status: scheduled
+                    score: null
                     children:
                       - {studentId: hijo-1, displayName: Alex, callupId: convocatoria-1, rsvp: pending}
                       - {studentId: hijo-2, displayName: Sam, callupId: null, rsvp: null}
@@ -394,8 +398,471 @@ paths:
         '404': {$ref: '#/components/responses/Missing'}
         '503': {$ref: '#/components/responses/Unavailable'}
         default: {$ref: '#/components/responses/Failure'}
+  /staff/invitations/preview:
+    post:
+      operationId: previewStaffInvitation
+      summary: Revisar la invitación con la cuenta destinataria
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StaffInvitationToken'}
+      responses:
+        '200':
+          description: Datos del recurso autorizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffInvitationPreview'
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '429': {$ref: '#/components/responses/RateLimit'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
+  /staff/invitations/accept:
+    post:
+      operationId: acceptStaffInvitation
+      summary: Aceptar la invitación con la cuenta destinataria
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StaffInvitationToken'}
+      responses:
+        '200':
+          description: Datos del recurso autorizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffInvitationAccepted'
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '429': {$ref: '#/components/responses/RateLimit'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
+  /schools/{schoolId}/coach/teams:
+    get:
+      operationId: getCoachTeams
+      summary: Listar equipos asignados en la escuela
+      parameters:
+        - {$ref: '#/components/parameters/CoachSchool'}
+      responses:
+        '200':
+          description: Datos del recurso autorizado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [teams]
+                properties:
+                  teams:
+                    type: array
+                    items: {$ref: '#/components/schemas/CoachTeam'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
+  /schools/{schoolId}/coach/teams/{teamId}:
+    get:
+      operationId: getCoachTeam
+      summary: Consultar plantel activo y semáforo de pagos sin montos
+      parameters:
+        - {$ref: '#/components/parameters/CoachSchool'}
+        - {$ref: '#/components/parameters/CoachTeam'}
+      responses:
+        '200':
+          description: Datos del recurso autorizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoachTeamDetail'
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
+  /schools/{schoolId}/coach/notices:
+    get:
+      operationId: getCoachNotices
+      summary: Consultar avisos del entrenador en esta escuela
+      parameters:
+        - {$ref: '#/components/parameters/CoachSchool'}
+      responses:
+        '200':
+          description: Datos del recurso autorizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notifications'
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
+  /schools/{schoolId}/coach/notices/read:
+    post:
+      operationId: readCoachNotices
+      summary: Marcar avisos del entrenador en esta escuela
+      parameters:
+        - {$ref: '#/components/parameters/CoachSchool'}
+      responses:
+        '204': {description: Operación aplicada.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
+  /schools/{schoolId}/teams/{teamId}/notices:
+    post:
+      operationId: sendCoachNotice
+      summary: Enviar un aviso interno a tutores de un alumno o del equipo
+      parameters:
+        - {$ref: '#/components/parameters/CoachSchool'}
+        - {$ref: '#/components/parameters/CoachTeam'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CoachNoticeInput'}
+      responses:
+        '204': {description: Operación aplicada.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
+  /schools/{schoolId}/sessions:
+    get:
+      operationId: getCoachSessions
+      summary: Listar eventos del equipo por fecha escolar y cursor
+      parameters:
+        - {$ref: '#/components/parameters/CoachSchool'}
+        - {$ref: '#/components/parameters/CoachTeamQuery'}
+        - {$ref: '#/components/parameters/CoachFrom'}
+        - {$ref: '#/components/parameters/CoachUntil'}
+        - {$ref: '#/components/parameters/CoachCursor'}
+      responses:
+        '200':
+          description: Datos del recurso autorizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoachSessionPage'
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
+    post:
+      operationId: createCoachSession
+      summary: Programar un evento para el equipo asignado
+      parameters:
+        - {$ref: '#/components/parameters/CoachSchool'}
+        - {$ref: '#/components/parameters/CoachTeamQuery'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CoachSessionInput'}
+      responses:
+        '200':
+          description: Datos del recurso autorizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoachCreatedEvent'
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
+  /schools/{schoolId}/sessions/{sessionId}:
+    patch:
+      operationId: updateCoachSession
+      summary: Actualizar horario y datos del evento
+      parameters:
+        - {$ref: '#/components/parameters/CoachSchool'}
+        - {$ref: '#/components/parameters/CoachSession'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CoachSessionInput'}
+      responses:
+        '204': {description: Operación aplicada.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
+  /schools/{schoolId}/sessions/{sessionId}/attendance:
+    get:
+      operationId: getCoachAttendance
+      summary: Obtener plantel completo y versión del pase de lista
+      parameters:
+        - {$ref: '#/components/parameters/CoachSchool'}
+        - {$ref: '#/components/parameters/CoachSession'}
+      responses:
+        '200':
+          description: Datos del recurso autorizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoachAttendance'
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
+    put:
+      operationId: replaceCoachAttendance
+      summary: Reemplazar la lista completa con la versión compartida con la web
+      parameters:
+        - {$ref: '#/components/parameters/CoachSchool'}
+        - {$ref: '#/components/parameters/CoachSession'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CoachAttendanceInput'}
+      responses:
+        '204': {description: Operación aplicada.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '409': {$ref: '#/components/responses/AttendanceConflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
+  /schools/{schoolId}/sessions/{sessionId}/callups:
+    get:
+      operationId: getCoachSessionCallups
+      summary: Obtener el plantel y sus respuestas a la convocatoria
+      parameters:
+        - {$ref: '#/components/parameters/CoachSchool'}
+        - {$ref: '#/components/parameters/CoachSession'}
+      responses:
+        '200':
+          description: Datos del recurso autorizado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [players]
+                properties:
+                  players:
+                    type: array
+                    items: {$ref: '#/components/schemas/CoachCallupPlayer'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
+    put:
+      operationId: saveCoachSessionCallups
+      summary: Convocar a los alumnos seleccionados del plantel
+      parameters:
+        - {$ref: '#/components/parameters/CoachSchool'}
+        - {$ref: '#/components/parameters/CoachSession'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CoachCallupInput'}
+      responses:
+        '204': {description: Operación aplicada.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
+  /schools/{schoolId}/matches:
+    get:
+      operationId: getCoachMatchs
+      summary: Listar eventos del equipo por fecha escolar y cursor
+      parameters:
+        - {$ref: '#/components/parameters/CoachSchool'}
+        - {$ref: '#/components/parameters/CoachTeamQuery'}
+        - {$ref: '#/components/parameters/CoachFrom'}
+        - {$ref: '#/components/parameters/CoachUntil'}
+        - {$ref: '#/components/parameters/CoachCursor'}
+      responses:
+        '200':
+          description: Datos del recurso autorizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoachMatchPage'
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
+    post:
+      operationId: createCoachMatch
+      summary: Programar un evento para el equipo asignado
+      parameters:
+        - {$ref: '#/components/parameters/CoachSchool'}
+        - {$ref: '#/components/parameters/CoachTeamQuery'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CoachMatchInput'}
+      responses:
+        '200':
+          description: Datos del recurso autorizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoachCreatedEvent'
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
+  /schools/{schoolId}/matches/{matchId}:
+    patch:
+      operationId: updateCoachMatch
+      summary: Actualizar horario y datos del evento
+      parameters:
+        - {$ref: '#/components/parameters/CoachSchool'}
+        - {$ref: '#/components/parameters/CoachMatch'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CoachMatchInput'}
+      responses:
+        '204': {description: Operación aplicada.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
+  /schools/{schoolId}/matches/{matchId}/result:
+    get:
+      operationId: getCoachResult
+      summary: Obtener marcador y estadísticas del plantel activo
+      parameters:
+        - {$ref: '#/components/parameters/CoachSchool'}
+        - {$ref: '#/components/parameters/CoachMatch'}
+      responses:
+        '200':
+          description: Datos del recurso autorizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoachResult'
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
+    put:
+      operationId: saveCoachResult
+      summary: Registrar marcador final y estadísticas del partido
+      parameters:
+        - {$ref: '#/components/parameters/CoachSchool'}
+        - {$ref: '#/components/parameters/CoachMatch'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CoachResultInput'}
+      responses:
+        '204': {description: Operación aplicada.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
+  /schools/{schoolId}/matches/{matchId}/callups:
+    get:
+      operationId: getCoachMatchCallups
+      summary: Obtener el plantel y sus respuestas a la convocatoria
+      parameters:
+        - {$ref: '#/components/parameters/CoachSchool'}
+        - {$ref: '#/components/parameters/CoachMatch'}
+      responses:
+        '200':
+          description: Datos del recurso autorizado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [players]
+                properties:
+                  players:
+                    type: array
+                    items: {$ref: '#/components/schemas/CoachCallupPlayer'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
+    put:
+      operationId: saveCoachMatchCallups
+      summary: Convocar a los alumnos seleccionados del plantel
+      parameters:
+        - {$ref: '#/components/parameters/CoachSchool'}
+        - {$ref: '#/components/parameters/CoachMatch'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CoachCallupInput'}
+      responses:
+        '204': {description: Operación aplicada.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
 components:
   parameters:
+    CoachSchool:
+      name: schoolId
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+    CoachTeam:
+      name: teamId
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+    CoachSession:
+      name: sessionId
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+    CoachMatch:
+      name: matchId
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+    CoachTeamQuery:
+      name: teamId
+      in: query
+      required: true
+      schema: {type: string, minLength: 1}
+    CoachFrom:
+      name: from
+      in: query
+      required: true
+      schema: {type: string, format: date}
+    CoachUntil:
+      name: until
+      in: query
+      required: true
+      schema: {type: string, format: date}
+    CoachCursor:
+      name: cursor
+      in: query
+      required: false
+      schema: {type: string, minLength: 1}
     SchoolScope:
       name: schoolId
       in: query
@@ -429,6 +896,11 @@ components:
             properties:
               refreshToken: {type: string, minLength: 1, writeOnly: true}
   responses:
+    AttendanceConflict:
+      description: Cambió la lista o el plantel. Recargar antes de volver a editar.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
     Session:
       description: Par nuevo de tokens opacos con expiraciones UTC.
       content:
@@ -486,6 +958,204 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
   schemas:
+    StaffInvitationToken:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token: {type: string, minLength: 1, maxLength: 200, writeOnly: true}
+    StaffInvitationPreview:
+      type: object
+      required: [schoolName, teamName, role]
+      properties:
+        schoolName: {type: string}
+        teamName: {type: string, nullable: true}
+        role: {type: string, enum: [coach, admin]}
+      example: {schoolName: Escuela A, teamName: Sub 10, role: coach}
+    StaffInvitationAccepted:
+      type: object
+      required: [schoolId, role]
+      properties:
+        schoolId: {$ref: '#/components/schemas/Id'}
+        role: {type: string, enum: [coach, admin]}
+    CoachCreatedEvent:
+      type: object
+      required: [id]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+    CoachTeam:
+      type: object
+      required: [id, name, categoryName]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        name: {type: string}
+        categoryName: {type: string, nullable: true}
+    CoachPlayer:
+      type: object
+      required: [studentId, displayName]
+      properties:
+        studentId: {$ref: '#/components/schemas/Id'}
+        displayName: {type: string}
+    CoachTeamDetail:
+      type: object
+      required: [team, players]
+      properties:
+        team: {$ref: '#/components/schemas/CoachTeam'}
+        players:
+          type: array
+          items:
+            allOf:
+              - {$ref: '#/components/schemas/CoachPlayer'}
+              - type: object
+                required: [paymentStatus, hasGuardians]
+                properties:
+                  paymentStatus: {type: string, enum: [green, yellow, red]}
+                  hasGuardians: {type: boolean}
+    CoachNoticeInput:
+      type: object
+      additionalProperties: false
+      required: [studentId, title, body]
+      properties:
+        studentId: {type: string, nullable: true, description: null envía a todo el plantel activo}
+        title: {type: string, minLength: 1, maxLength: 120}
+        body: {type: string, minLength: 1, maxLength: 2000}
+      example: {studentId: alumno-1, title: Horario, body: Lleguen a las 17 h.}
+    CoachLocalTime:
+      type: string
+      description: Hora local de la escuela en America/Mexico_City, sin desplazamiento.
+      pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$'
+      example: '2027-01-09T18:00:00'
+    CoachSessionInput:
+      type: object
+      required: [kind, title, startsAtLocal, location]
+      properties:
+        kind: {type: string, enum: [training, event]}
+        title: {type: string, maxLength: 120}
+        startsAtLocal: {$ref: '#/components/schemas/CoachLocalTime'}
+        location: {type: string, nullable: true, maxLength: 200}
+    CoachMatchInput:
+      type: object
+      required: [opponentName, startsAtLocal, isHome, location, mapUrl, requiredUniform]
+      properties:
+        opponentName: {type: string, minLength: 1, maxLength: 120}
+        startsAtLocal: {$ref: '#/components/schemas/CoachLocalTime'}
+        isHome: {type: boolean}
+        location: {type: string, nullable: true, maxLength: 200}
+        mapUrl: {type: string, nullable: true, maxLength: 500}
+        requiredUniform: {type: string, nullable: true, maxLength: 120}
+        tournamentId: {type: string, minLength: 1, description: Solo al crear}
+    CoachSessionPage:
+      type: object
+      required: [events, nextCursor]
+      properties:
+        events:
+          type: array
+          maxItems: 50
+          items:
+            allOf:
+              - {$ref: '#/components/schemas/CoachSessionInput'}
+              - {$ref: '#/components/schemas/CoachCreatedEvent'}
+        nextCursor: {type: string, nullable: true}
+    CoachMatchPage:
+      type: object
+      required: [events, nextCursor]
+      properties:
+        events:
+          type: array
+          maxItems: 50
+          items:
+            allOf:
+              - {$ref: '#/components/schemas/CoachMatchInput'}
+              - {$ref: '#/components/schemas/CoachCreatedEvent'}
+              - type: object
+                required: [status, ourScore, opponentScore]
+                properties:
+                  status: {type: string, enum: [scheduled, played, canceled, postponed]}
+                  ourScore: {type: integer, minimum: 0, nullable: true}
+                  opponentScore: {type: integer, minimum: 0, nullable: true}
+        nextCursor: {type: string, nullable: true}
+    CoachAttendanceStatus:
+      type: string
+      enum: [present, absent, late, excused]
+    CoachAttendancePlayer:
+      type: object
+      required: [studentId, status, note]
+      properties:
+        studentId: {$ref: '#/components/schemas/Id'}
+        status: {$ref: '#/components/schemas/CoachAttendanceStatus'}
+        note: {type: string, nullable: true}
+    CoachAttendance:
+      type: object
+      required: [version, players]
+      properties:
+        version: {type: string}
+        players:
+          type: array
+          items:
+            allOf:
+              - {$ref: '#/components/schemas/CoachAttendancePlayer'}
+              - {$ref: '#/components/schemas/CoachPlayer'}
+    CoachAttendanceInput:
+      type: object
+      additionalProperties: false
+      required: [version, players]
+      properties:
+        version: {type: string, minLength: 1}
+        players:
+          type: array
+          items: {$ref: '#/components/schemas/CoachAttendancePlayer'}
+      example:
+        version: version-emitida-por-el-servidor
+        players:
+          - {studentId: alumno-1, status: late, note: null}
+    CoachCallupPlayer:
+      allOf:
+        - {$ref: '#/components/schemas/CoachPlayer'}
+        - type: object
+          required: [rsvp]
+          properties:
+            rsvp: {type: string, enum: ['yes', 'no', pending], nullable: true}
+    CoachCallupInput:
+      type: object
+      additionalProperties: false
+      required: [studentIds]
+      properties:
+        studentIds:
+          type: array
+          uniqueItems: true
+          items: {$ref: '#/components/schemas/Id'}
+    CoachPlayerStats:
+      type: object
+      required: [studentId, goals, assists, yellowCards, redCards, minutesPlayed]
+      properties:
+        studentId: {$ref: '#/components/schemas/Id'}
+        goals: {type: integer, minimum: 0}
+        assists: {type: integer, minimum: 0}
+        yellowCards: {type: integer, minimum: 0}
+        redCards: {type: integer, minimum: 0}
+        minutesPlayed: {type: integer, minimum: 0}
+    CoachResultInput:
+      type: object
+      additionalProperties: false
+      required: [ourScore, opponentScore, players]
+      properties:
+        ourScore: {type: integer, minimum: 0}
+        opponentScore: {type: integer, minimum: 0}
+        players:
+          type: array
+          items: {$ref: '#/components/schemas/CoachPlayerStats'}
+    CoachResult:
+      type: object
+      required: [ourScore, opponentScore, players]
+      properties:
+        ourScore: {type: integer, minimum: 0, nullable: true}
+        opponentScore: {type: integer, minimum: 0, nullable: true}
+        players:
+          type: array
+          items:
+            allOf:
+              - {$ref: '#/components/schemas/CoachPlayerStats'}
+              - {$ref: '#/components/schemas/CoachPlayer'}
     Id: {type: string, minLength: 1}
     School:
       type: object
@@ -539,6 +1209,7 @@ components:
               displayName: {type: string}
               callupId: {type: string, nullable: true}
               rsvp: {type: string, nullable: true, enum: [pending, 'yes', 'no', null]}
+              attendanceStatus: {$ref: '#/components/schemas/CoachAttendanceStatus'}
     InvitationPreview:
       type: object
       required: [childName, schoolName, categoryName, teamName]

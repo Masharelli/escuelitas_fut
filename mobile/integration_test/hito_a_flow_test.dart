@@ -67,6 +67,11 @@ void main() {
 
       await tester.tap(find.byKey(const Key('tab-/padres/agenda')));
       await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('vs. Club Sol'),
+        160,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('vs. Club Sol'), findsOneWidget);
       expect(find.text('18:00 · Cancha 2'), findsOneWidget);
 

@@ -186,19 +186,24 @@ try {
     const [match, otherMatch] = await tx.insert(schema.matches).values([team, otherTeam].map((t) => ({ schoolId: school.id, teamId: t.id, opponentName: "Test", kickoffAt: new Date() }))).returning();
     const [session] = await tx.insert(schema.trainingSessions).values({ schoolId: school.id, teamId: team.id, title: "Test", startsAt: new Date() }).returning();
     const tdb = tenantDb(school.id);
-    await tdb.attendance.replaceForSession(session.id, [{ studentId: student.id, status: "present" }]);
+    const { attendanceVersion } = await import("@/lib/attendance-version");
+    const roster = [student, teammate];
+    const marks = roster.map(({ id: studentId }) => ({ studentId, status: "present" }));
+    await tdb.attendance.replaceForSession(session.id, marks, attendanceVersion(session.id, roster, []));
+    const previousMarks = await tdb.attendance.findMany({ where: eq(schema.attendance.sessionId, session.id) });
+    const version = attendanceVersion(session.id, roster, previousMarks);
     await tdb.matchPlayerStats.replaceForMatch(match.id, [{ studentId: student.id, goals: 1 }]);
     await setCallups({ schoolId: school.id, matchId: match.id }, [student.id]);
     for (const invalid of [otherStudent.id, foreignStudent.id, "missing-student"]) {
-      await assert.rejects(tdb.attendance.replaceForSession(session.id, [{ studentId: invalid }]), /alumnos inválidos/);
+      await assert.rejects(tdb.attendance.replaceForSession(session.id, [{ studentId: invalid }, marks[1]], version), /alumnos inválidos/);
       await assert.rejects(tdb.matchPlayerStats.replaceForMatch(match.id, [{ studentId: invalid, goals: 1 }]), /alumnos inválidos/);
       await assert.rejects(setCallups({ schoolId: school.id, matchId: match.id }, [invalid]), /alumnos inválidos/);
       await assert.rejects(addMatchEvent({ schoolId: school.id, matchId: match.id, type: "goal", studentId: invalid }), /alumnos inválidos/);
     }
-    await assert.rejects(tenantDb(foreignSchool.id).attendance.replaceForSession(session.id, []), /Evento/);
+    await assert.rejects(tenantDb(foreignSchool.id).attendance.replaceForSession(session.id, [], version), /Evento/);
     await assert.rejects(setCallups({ schoolId: school.id, matchId: match.id }, [student.id, student.id]), /alumnos inválidos/);
     // Error después del DELETE: las filas originales deben sobrevivir.
-    await assert.rejects(tdb.attendance.replaceForSession(session.id, [{ studentId: student.id, status: "invalid" }]));
+    await assert.rejects(tdb.attendance.replaceForSession(session.id, [{ studentId: student.id, status: "invalid" }, marks[1]], version));
     await assert.rejects(tdb.matchPlayerStats.replaceForMatch(match.id, [{ studentId: student.id, goals: 1.5 }]));
     assert.equal((await tdb.attendance.findMany({ where: eq(schema.attendance.sessionId, session.id) }))[0].status, "present");
     assert.equal((await tdb.matchPlayerStats.findMany({ where: eq(schema.matchPlayerStats.matchId, match.id) }))[0].goals, 1);
@@ -637,7 +642,7 @@ try {
     assert.ok((await edit("2041-06-01T10:00", { matchId: foreignGame.id })).error);
     assert.deepEqual(await sessionActions.updateSession(undefined, form({ sessionId: session.id, kind: "training", title: "Test", startsAt: "2041-05-02T17:00" })), { ok: true });
     assert.equal(toDatetimeLocal((await tdb.sessions.findById(session.id)).startsAt), "2041-05-02T17:00");
-    assert.equal((await tdb.attendance.findMany({ where: eq(schema.attendance.sessionId, session.id) })).length, 1);
+    assert.equal((await tdb.attendance.findMany({ where: eq(schema.attendance.sessionId, session.id) })).length, roster.length);
 
     // Marcador en vivo: corregir eventos corrige el resultado, la tabla y conserva asistencias.
     const ownRow = () => tx.query.tournamentStandings.findFirst({ where: eq(schema.tournamentStandings.tournamentId, cup.id) });

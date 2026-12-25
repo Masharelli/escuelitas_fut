@@ -67,6 +67,7 @@ const IDS = {
   invConsumed: "00000000-0000-4000-8000-000000000c02",
   invExpired: "00000000-0000-4000-8000-000000000c03",
   invRevoked: "00000000-0000-4000-8000-000000000c04",
+  invStaff: "00000000-0000-4000-8000-000000000c05",
 };
 
 function schoolDateParts(now = new Date()) {
@@ -437,7 +438,7 @@ try {
       values
         (${IDS.noticeA}, ${IDS.schoolA}, ${IDS.tutor}, 'general', 'Llegar 20 minutos antes', 'Traer espinilleras e hidratación.', '/padres/agenda', null),
         (${IDS.noticeB}, ${IDS.schoolB}, ${IDS.tutor}, 'general', 'Cambio de acceso sur', 'Entrada por puerta 2 el sábado.', '/padres/agenda', null)
-      on conflict (id) do update set read_at = null, title = excluded.title, body = excluded.body
+      on conflict (id) do update set read_at = null, title = excluded.title, body = excluded.body, created_at = excluded.created_at
     `;
 
     await tx`
@@ -482,6 +483,14 @@ try {
         (${IDS.invExpired}, ${IDS.schoolA}, ${IDS.studentLeo}, 'qa-inv-caducada-0003', 'nuevo.qa@escuelitas.test', 'pending', null, null, ${expiredDate}),
         (${IDS.invRevoked}, ${IDS.schoolA}, ${IDS.studentLeo}, 'qa-inv-revocada-0004', 'nuevo.qa@escuelitas.test', 'revoked', null, null, now())
     `;
+    // Enlace sintético para probar la aceptación del personal desde el emulador.
+    await tx`delete from staff_invitations where id = ${IDS.invStaff}`;
+    await tx`
+      insert into staff_invitations (id, school_id, team_id, email, role, token, status)
+      values (${IDS.invStaff}, ${IDS.schoolA}, ${IDS.teamA1}, 'nuevo.qa@escuelitas.test',
+        'coach', 'qa-inv-personal-0005', 'pending')
+    `;
+
   });
 
   mkdirSync(resolve(".local"), { recursive: true });

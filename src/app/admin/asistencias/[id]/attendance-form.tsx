@@ -23,9 +23,11 @@ const noteClass =
 
 export function AttendanceForm({
   sessionId,
+  version,
   players,
 }: {
   sessionId: string;
+  version: string;
   players: Player[];
 }) {
   const [state, action] = useActionState<FormState, FormData>(
@@ -36,6 +38,7 @@ export function AttendanceForm({
   return (
     <form action={action} className="space-y-4">
       <input type="hidden" name="sessionId" value={sessionId} />
+      <input type="hidden" name="version" value={version} />
       <input
         type="hidden"
         name="studentIds"
@@ -81,7 +84,11 @@ export function AttendanceForm({
           {state.error}
         </p>
       )}
-      <SubmitButton>Guardar pase de lista</SubmitButton>
+      {state?.conflict ? (
+        <button type="button" onClick={() => window.location.reload()} className="text-sm font-semibold text-pitch underline">
+          Recargar pase de lista
+        </button>
+      ) : <SubmitButton>Guardar pase de lista</SubmitButton>}
     </form>
   );
 }

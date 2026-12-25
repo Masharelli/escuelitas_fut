@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:go_router/go_router.dart';
 
+import '../features/coach/data/coach_repository.dart';
 import '../features/family/data/family_agenda_repository.dart';
 import '../features/family/data/family_portal_repository.dart';
 import 'router.dart';
@@ -14,12 +15,14 @@ class EscuelitasFutApp extends StatefulWidget {
     required this.sessionController,
     required this.familyAgendaRepository,
     required this.familyPortalRepository,
+    this.coachRepository,
     this.initialLocation = '/padres',
   });
 
   final SessionController sessionController;
   final FamilyAgendaRepository familyAgendaRepository;
   final FamilyPortalRepository familyPortalRepository;
+  final CoachRepository? coachRepository;
   final String initialLocation;
 
   @override
@@ -37,6 +40,7 @@ class _EscuelitasFutAppState extends State<EscuelitasFutApp> {
       session: widget.sessionController,
       familyAgendaRepository: widget.familyAgendaRepository,
       familyPortalRepository: widget.familyPortalRepository,
+      coachRepository: widget.coachRepository,
       initialLocation: widget.initialLocation,
     );
   }

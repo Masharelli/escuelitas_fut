@@ -70,11 +70,11 @@ Actualizar esta tabla y las casillas del [plan](README.md) al terminar cada entr
 
 | Entrega | Estado | Evidencia pendiente |
 | --- | --- | --- |
-| M0 | Parcial | Arranque en iOS y Android. Faltan Xcode completo, CocoaPods y SDK de Android. |
+| M0 | Parcial | Arranque en iOS. Faltan Xcode completo, un runtime de simulador y CocoaPods. Android 15 configurado. |
 | M1 | Parcial | Restauración con Keychain y Keystore reales. |
-| M2 | Parcial | Recorrido A–C en simulador iOS y emulador Android, y con dos teléfonos. |
-| M3 | Parcial | Recorrido en simuladores. Acceso con Google, baja de cuenta, invitación del personal y enlaces que abran la app. |
-| M4 | Pendiente | Equipos, pase de lista, avisos y alcance por rol. |
+| M2 | Parcial | Recorrido A–C completo en iOS y dos teléfonos. El emulador Android cubre acceso, selección de escuela y respuesta por un hermano. |
+| M3 | Parcial | Recorrido familiar completo en dispositivos, acceso con Google, baja de cuenta y enlaces que abran la app. La invitación del personal está en M4. |
+| M4 | Parcial | Ejecución en iOS y validación con dispositivos físicos. |
 | M5 | Pendiente | Pruebas A–F y K, dispositivos físicos, privacidad y piloto. |
 | M6 | Pendiente | Prueba G con Stripe de prueba y conciliación. |
 | M7 | Pendiente | Resultados separados por M7a, M7b y M7c. Pruebas H–I. |
@@ -156,3 +156,29 @@ cd mobile && flutter test test/live_backend_e2e_test.dart --dart-define=RUN_LIVE
 **Falta en M3.** Acceso con Google (decidir si se activa. En iOS puede obligar a ofrecer una alternativa equivalente), baja de cuenta desde la app (definir qué se conserva, obligatoria antes de distribuir), invitación del personal (M4) y Universal Links y App Links (requieren dominio y certificados). La foto privada se probó en la API, no con una imagen real en la app.
 
 **Siguiente paso.** M4 por el contrato de equipos asignados y pase de lista. En paralelo, instalar simuladores para cerrar A–C y M3.
+
+### Avance del 25 de diciembre de 2026 · M4 entrenadores
+
+**Revisión.** Rama `app-movil`, sobre `41260fd`. La API v1 amplía el contrato a 0.3.0. Se conservó el esquema de PostgreSQL.
+
+**Servidor.** Invitación de personal ligada al correo destinatario, plantel activo de equipos asignados, semáforo de cuotas, entrenamientos, partidos, edición de horarios, convocatorias, resultado y estadísticas por jugador, y avisos internos individuales y grupales. Las escrituras registran el actor efectivo. El portal de entrenadores limita a los equipos asignados incluso si la cuenta también es administradora.
+
+**Flutter.** Mis equipos, plantel, agenda por equipo, pase de lista, convocatoria, resultado y avisos. Se puede pegar la invitación de personal y confirmarla desde la cuenta destinataria. La familia ve el estado registrado de sus hijos en la agenda. Las notas de asistencia son internas.
+
+**Pase de lista.** La web y Flutter envían la misma versión del plantel y la lista. PostgreSQL serializa los guardados por sesión y valida que lleguen todos los alumnos activos. La app y la web ofrecen recarga si otra edición cambió la versión. Si se pierde la respuesta y se reenvía una lista idéntica a la ya guardada, se confirma sin duplicar los avisos de ausencia.
+
+| Comprobación | Resultado |
+| --- | --- |
+| `npm run lint`, `npx tsc --noEmit`, `check:supabase`, `check:security`, `npm run build` | Pasan. La compilación web se ejecutó en una copia aislada con las rutas de M4. |
+| `npm run test:mobile-api` | Pasa con PostgreSQL local y rollback. Cubre correo destinatario, invitaciones usadas, revocadas y vencidas, equipo ajeno, retiro de permisos, cuatro estados, conflicto entre la acción web y el handler móvil, aviso sin duplicados, destinatarios, convocatorias y marcador. |
+| Redocly sobre `openapi.yaml` | Válido sin advertencias. |
+| `dart format`, `flutter analyze`, `flutter test` | Sin cambios de formato ni avisos. 16 pruebas pasan. |
+| Regresión con el servidor activo | Flutter y la web local coinciden al responder una convocatoria. También pasan la agenda, la invitación familiar y los avisos. |
+| `flutter test integration_test` en emulador Android 15 ARM64 | Pasan tres recorridos. Acceso familiar y respuesta de un hermano, cambio al portal de entrenador con `alsoCoach`, pase de lista con pérdida simulada de la respuesta HTTP y reintento, aviso al tutor y aceptación de invitación de personal. El pase de lista se probó con texto al 150 %. |
+| Simulador iOS y teléfonos físicos | Pendientes. |
+
+**Ambiente.** macOS 27.0.1, Flutter 3.29.2, Dart 3.7.2 y PostgreSQL local con datos sintéticos. Se instaló OpenJDK 17 y el SDK de Android con un emulador Pixel 7, API 35. El proyecto fija el NDK 27.0.12077973 que requieren los plugins Flutter. El SDK instaló y compiló las dependencias aunque Flutter 3.29.2 reporta como desconocido el estado general de licencias con la herramienta instalada.
+
+**Correcciones durante QA.** La recarga de la agenda tras guardar reasignaba su Future dentro de un callback que devolvía ese Future. Ahora actualiza el estado de forma síncrona. La prueba del hito A desplaza la agenda hasta el partido para acomodar la pantalla del emulador.
+
+**Pendientes.** Xcode completo, el runtime del simulador y CocoaPods. Las invitaciones de correo y WhatsApp siguen abriendo la web. La aceptación móvil usa el enlace pegado o una ruta ya entregada a Flutter. Completar en M5 los controles de privacidad, VoiceOver y TalkBack, y las pruebas físicas del piloto. El piloto y la distribución siguen pendientes.

@@ -74,7 +74,7 @@ registerHooks({
     if (url === "mobile-test:auth") {
       return {
         format: "module",
-        source: "export const auth = async () => null;",
+        source: "export const auth = async () => globalThis.mobileWebSession ?? null;",
         shortCircuit: true,
       };
     }
@@ -1486,8 +1486,155 @@ try {
       assert.equal((await post(refreshHandler, "/auth/refresh", { refreshToken: newSession.refreshToken })).status, 401);
     }
 
+    // M4. Handlers móviles y acción web comparten la misma lista y versión.
+    {
+      const api = "http://localhost/api/mobile/v1";
+      const invoke = async (route, method, path, userSession, params = {}, body) => {
+        const headers = userSession ? { authorization: `Bearer ${userSession.accessToken}` } : {};
+        const request = body === undefined
+          ? new Request(api + path, { method, headers })
+          : jsonReq(api + path, method, body, headers);
+        const handler = (await import(`@/app/api/mobile/v1/${route}/route`))[method];
+        const response = await handler(request, { params: Promise.resolve(params) });
+        assertNoStore(response);
+        return [response.status, response.status === 204 ? null : await response.json()];
+      };
+      const getSession = async (user) => {
+        const current = await tx.query.users.findFirst({ where: eq(schema.users.id, user.id) });
+        return issueMobileSession(user.id, current.sessionVersion);
+      };
+      const [dualSession, familySession, alienSession, newSession] = await Promise.all(
+        [dualUser, tutor, alienTutor, unlinkedUser].map(getSession),
+      );
+      const schoolId = schoolA.id;
+      const scope = { schoolId };
+      const school = `/schools/${schoolId}`;
+      const route = (suffix) => `schools/[schoolId]/${suffix}`;
+      const teams = "/coach/teams";
+      const team = (teamId, userSession = dualSession) =>
+        invoke(route("coach/teams/[teamId]"), "GET", `${school}${teams}/${teamId}`, userSession, { schoolId, teamId });
+
+      const assign = (user, team) => tx.insert(schema.coachTeams)
+        .values({ schoolId, userId: user.id, teamId: team.id }).onConflictDoNothing();
+      await assign(dualUser, teamA1);
+      await tx.update(schema.students).set({ teamId: null }).where(eq(schema.students.id, autoClaimStudent.id));
+
+      const [teamStatus, teamDetail] = await team(teamA1.id);
+      assert.equal(teamStatus, 200);
+      assert.equal(teamDetail.players.length, 4);
+      for (const player of teamDetail.players) {
+        assert.deepEqual(Object.keys(player).sort(), ["displayName", "hasGuardians", "paymentStatus", "studentId"]);
+      }
+      assert.equal((await team(teamA2.id))[0], 404, "alsoCoach no concede todos los equipos");
+      assert.equal((await team(teamA1.id, familySession))[0], 403);
+
+      const inviteRoute = (action) => `staff/invitations/${action}`;
+      const invite = (action, token, session) =>
+        invoke(inviteRoute(action), "POST", `/${inviteRoute(action)}`, session, {}, { token });
+      const [pending, expired, revoked] = await tx.insert(schema.staffInvitations).values([
+        { schoolId, teamId: teamA1.id, email: unlinkedUser.email, role: "coach" },
+        { schoolId, teamId: teamA1.id, email: unlinkedUser.email, role: "coach", createdAt: new Date(Date.now() - 8 * 86400000) },
+        { schoolId, teamId: teamA1.id, email: unlinkedUser.email, role: "coach", status: "revoked" },
+      ]).returning();
+      assert.equal((await invite("preview", pending.token, alienSession))[0], 404);
+      assert.equal((await invite("accept", pending.token, alienSession))[0], 404);
+      assert.equal((await invite("preview", pending.token, newSession))[1].role, "coach");
+      assert.deepEqual(await invite("accept", pending.token, newSession), [200, { schoolId, role: "coach" }]);
+      assert.equal((await invite("accept", pending.token, newSession))[0], 200);
+      assert.equal((await invite("accept", expired.token, newSession))[0], 404);
+      assert.equal((await invite("accept", revoked.token, newSession))[0], 404);
+      assert.equal((await team(teamA1.id, newSession))[0], 200);
+
+      const [, sessions] = await invoke(route("sessions"), "GET",
+        `${school}/sessions?teamId=${teamA1.id}&from=2027-01-08&until=2027-01-13`, dualSession, scope);
+      const event = sessions.events.find((e) => e.title === "Entrenamiento táctico");
+      assert.equal(event.startsAtLocal, "2027-01-08T17:00:00");
+      const list = (method, payload) => invoke(route("sessions/[sessionId]/attendance"), method,
+        `${school}/sessions/${event.id}/attendance`, newSession, { schoolId, sessionId: event.id }, payload);
+      const [, before] = await list("GET");
+      const marks = new Map([
+        [sibling1.id, "present"], [sibling2.id, "absent"], [teammateDual.id, "late"], [unverifiedStudent.id, "excused"],
+      ]);
+      const payload = { version: before.version, players: before.players.map((p) => ({
+        studentId: p.studentId, status: marks.get(p.studentId), note: null,
+      })) };
+      assert.equal((await list("PUT", { ...payload, players: payload.players.slice(1) }))[0], 422);
+      assert.equal((await list("PUT", payload))[0], 204);
+      assert.equal((await list("PUT", payload))[0], 204, "Reintento después de enviar");
+      const [, after] = await list("GET");
+      assert.notEqual(after.version, before.version);
+      assert.deepEqual(new Set(after.players.map((p) => p.status)), new Set(marks.values()));
+      const recordedAbsences = await tx.query.notifications.findMany({ where: (n, ops) => ops.and(
+        ops.eq(n.schoolId, schoolId), ops.eq(n.userId, tutor.id), ops.eq(n.title, "Falta registrada"),
+      ) });
+      assert.equal(recordedAbsences.length, 1);
+
+      globalThis.mobileWebSession = { user: { id: ownerUser.id, name: ownerUser.name } };
+      try {
+        const { saveAttendance } = await import("@/app/admin/asistencias/actions");
+        const form = new FormData();
+        form.set("sessionId", event.id);
+        form.set("version", after.version);
+        form.set("studentIds", after.players.map((p) => p.studentId).join(","));
+        for (const p of after.players) form.set(`status_${p.studentId}`, p.studentId === sibling1.id ? "late" : p.status);
+        assert.deepEqual(await saveAttendance(undefined, form), { ok: true });
+        form.set(`status_${sibling1.id}`, "excused");
+        assert.equal((await saveAttendance(undefined, form)).conflict, true);
+      } finally {
+        delete globalThis.mobileWebSession;
+      }
+      assert.equal((await list("PUT", payload))[0], 409);
+      const [, familyAgenda] = await invoke("family/agenda", "GET",
+        `/family/agenda?schoolId=${schoolId}&from=2027-01-08&until=2027-01-13`, familySession);
+      const children = familyAgenda.events.find((item) => item.id === event.id).children;
+      assert.equal(children.length, 2);
+      assert.equal(children.find((c) => c.studentId === sibling1.id).attendanceStatus, "late");
+      assert.equal(children.find((c) => c.studentId === sibling2.id).attendanceStatus, "absent");
+      assert.ok(children.every((c) => !("note" in c)));
+
+      const notice = (studentId, title) => invoke(route("teams/[teamId]/notices"), "POST",
+        `${school}/teams/${teamA1.id}/notices`, dualSession,
+        { schoolId, teamId: teamA1.id }, { studentId, title, body: "Aviso sintético M4" });
+      assert.equal((await notice(alienStudent.id, "Aviso inválido M4"))[0], 404);
+      assert.equal((await notice(sibling1.id, "Aviso individual M4"))[0], 204);
+      const recipients = async (title) => new Set((await tx.query.notifications.findMany({
+        where: eq(schema.notifications.title, title),
+      })).map((n) => n.userId));
+      assert.deepEqual(await recipients("Aviso individual M4"), new Set([tutor.id]));
+      assert.equal((await notice(null, "Aviso grupal M4"))[0], 204);
+      const linkedGuardians = await tx.query.guardianships.findMany({
+        where: (g, { inArray }) => inArray(g.studentId, [...marks.keys()]),
+        columns: { userId: true },
+      });
+      const groupRecipients = await recipients("Aviso grupal M4");
+      assert.deepEqual(groupRecipients, new Set(linkedGuardians.map((g) => g.userId)));
+      assert.ok(groupRecipients.has(tutor.id) && groupRecipients.has(dualUser.id) && !groupRecipients.has(alienTutor.id));
+
+      const dateField = { startsAtLocal: "2027-01-10T18:00:00", location: "Cancha QA" };
+      const [createStatus, savedMatch] = await invoke(route("matches"), "POST",
+        `${school}/matches?teamId=${teamA1.id}`, dualSession, scope,
+        { ...dateField, opponentName: "Sol QA", isHome: true, mapUrl: null, requiredUniform: null });
+      assert.equal(createStatus, 200);
+      const matchId = savedMatch.id;
+      const matchAction = (resource, method, body) => invoke(route(`matches/[matchId]/${resource}`), method,
+        `${school}/matches/${matchId}/${resource}`, dualSession, { schoolId, matchId }, body);
+      assert.equal((await matchAction("callups", "PUT", { studentIds: [alienStudent.id] }))[0], 422);
+      assert.equal((await matchAction("callups", "PUT", { studentIds: [sibling1.id] }))[0], 204);
+      assert.equal((await matchAction("callups", "GET"))[1].players.find((p) => p.studentId === sibling1.id).rsvp, "pending");
+      assert.equal((await matchAction("result", "PUT", { ourScore: 2, opponentScore: 1, players: [] }))[0], 204);
+      assert.equal((await matchAction("result", "GET"))[1].ourScore, 2);
+      assert.equal((await tx.query.matches.findFirst({ where: eq(schema.matches.id, matchId) })).status, "played");
+
+      await tx.delete(schema.coachTeams).where(eq(schema.coachTeams.userId, dualUser.id));
+      assert.equal((await team(teamA1.id))[0], 404);
+      await tx.update(schema.memberships).set({ alsoCoach: false }).where(eq(schema.memberships.userId, dualUser.id));
+      assert.equal((await team(teamA1.id))[0], 403);
+      const [, profile] = await invoke("me", "GET", "/me", dualSession);
+      assert.deepEqual(profile.schools.find((s) => s.id === schoolId).portals, ["family", "admin"]);
+    }
+
     console.log(
-      "API móvil v1 (M1 a M3): RLS, sesiones rotatorias, detección de reúso, límites 429, /me, agenda con cursor firmado y convocatorias de hermanos, portal familiar, invitaciones, registro y recuperación verificados en PostgreSQL local con rollback."
+      "API móvil v1 (M1 a M4): RLS, sesiones rotatorias, detección de reúso, límites 429, /me, agenda con cursor firmado y convocatorias de hermanos, portal familiar, invitaciones, registro y recuperación, acceso de entrenadores, equipos, asistencia versionada, avisos, convocatorias y marcador verificados en PostgreSQL local con rollback."
     );
     throw rollbackSignal;
   });

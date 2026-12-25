@@ -38,7 +38,7 @@ String formatTimeAgo(DateTime instant, {DateTime? now}) {
 String? parseInvitationToken(String input) {
   final text = input.trim();
   final fromLink = RegExp(
-    r'/invitacion/([\w-]{8,200})',
+    r'/invitacion(?:-coach)?/([\w-]{8,200})(?:[/?#]|$)',
   ).firstMatch(text)?.group(1);
   if (fromLink != null) return fromLink;
   return RegExp(r'^[\w-]{8,200}$').hasMatch(text) ? text : null;

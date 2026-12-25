@@ -3,15 +3,10 @@
 import { recordActivity } from "@/lib/activity";
 
 import { revalidatePath } from "next/cache";
-import { eq } from "drizzle-orm";
 
 import { requireInstitutionRole, STAFF_ROLES } from "@/lib/tenant";
-import { tenantDb } from "@/lib/tenant-db";
 import { assertTeamAccess } from "@/lib/coach";
-import { matches, trainingSessions } from "@/db/schema";
-import { setCallups } from "@/lib/callups";
-import { guardiansOfStudents, notifyUsers } from "@/lib/notifications";
-import { formatKickoff } from "@/lib/competition";
+import { findCoachEvent, saveEventCallups } from "@/lib/coach-events";
 
 export type FormState = { error?: string; ok?: boolean } | undefined;
 
@@ -36,55 +31,10 @@ export async function saveCallups(
     .map((v) => String(v).trim())
     .filter(Boolean);
 
-  const tdb = tenantDb(membership.schoolId);
-
-  // Verifica que el evento pertenezca a la escuela y arma el aviso.
-  let title: string;
-  let when: Date;
-  let link: string;
-  let notifyType: "match_upcoming" | "session_upcoming";
-
-  if (target === "match") {
-    const match = await tdb.matches.findFirst({
-      where: eq(matches.id, targetId),
-      with: { team: true },
-    });
-    if (!match) return { error: "Partido no encontrado" };
-    await assertTeamAccess(membership, match.teamId);
-    title = `${match.team.name} ${match.isHome ? "vs" : "@"} ${match.opponentName}`;
-    when = match.kickoffAt;
-    link = "/padres/partidos";
-    notifyType = "match_upcoming";
-  } else {
-    const session = await tdb.sessions.findFirst({
-      where: eq(trainingSessions.id, targetId),
-      with: { team: true },
-    });
-    if (!session) return { error: "Sesión no encontrada" };
-    await assertTeamAccess(membership, session.teamId);
-    title = `${session.title} · ${session.team.name}`;
-    when = session.startsAt;
-    link = "/padres/entrenamientos";
-    notifyType = "session_upcoming";
-  }
-
-  const { addedStudentIds } = await setCallups(
-    {
-      schoolId: membership.schoolId,
-      matchId: target === "match" ? targetId : undefined,
-      sessionId: target === "session" ? targetId : undefined,
-    },
-    studentIds
-  );
-
-  const guardians = await guardiansOfStudents(addedStudentIds);
-  await notifyUsers([...guardians.values()].flat(), {
-    schoolId: membership.schoolId,
-    type: notifyType,
-    title: `Convocatoria: ${title}`,
-    body: `Tu hijo(a) fue convocado(a). ${formatKickoff(when)}. Confirma su asistencia.`,
-    link,
-  });
+  const event = await findCoachEvent(membership.schoolId, target, targetId);
+  if (!event) return { error: "Evento no encontrado" };
+  await assertTeamAccess(membership, event.teamId);
+  await saveEventCallups(event, studentIds);
 
   if (target === "match") {
     revalidatePath(`/admin/partidos/${targetId}`);

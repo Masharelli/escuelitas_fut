@@ -10,6 +10,7 @@ class PortalHeader extends StatelessWidget {
     required this.session,
     this.unreadNotices = 0,
     this.onOpenNotices,
+    this.onOpenInvitation,
   });
 
   final SessionController session;
@@ -17,6 +18,7 @@ class PortalHeader extends StatelessWidget {
 
   /// Sin acción no se muestra la campana de avisos.
   final VoidCallback? onOpenNotices;
+  final VoidCallback? onOpenInvitation;
 
   @override
   Widget build(BuildContext context) {
@@ -65,6 +67,15 @@ class PortalHeader extends StatelessWidget {
                       ],
                     ),
                   ),
+                  if (onOpenInvitation != null)
+                    IconButton(
+                      tooltip: 'Abrir invitación',
+                      onPressed: onOpenInvitation,
+                      icon: const Icon(
+                        Icons.link,
+                        color: EscuelitasColors.inkSoft,
+                      ),
+                    ),
                   if (onOpenNotices != null)
                     IconButton(
                       key: const Key('notices-button'),

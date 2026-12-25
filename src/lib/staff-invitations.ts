@@ -68,6 +68,10 @@ export async function getTeamStaffInvitations(teamId: string) {
  * invitación. Idempotente. Devuelve el schoolId para redirigir.
  */
 export async function acceptStaffInvitation(token: string, userId: string) {
+  return (await redeemStaffInvitation(token, userId))?.schoolId ?? null;
+}
+
+export async function redeemStaffInvitation(token: string, userId: string) {
   return db.transaction(async (tx) => {
     const user = await tx.query.users.findFirst({
       where: eq(users.id, userId),
@@ -88,7 +92,7 @@ export async function acceptStaffInvitation(token: string, userId: string) {
       const accepted = await tx.query.staffInvitations.findFirst({
         where: and(eq(staffInvitations.token, token), recipient, eq(staffInvitations.status, "accepted"), eq(staffInvitations.acceptedByUserId, userId)),
       });
-      return accepted?.schoolId ?? null;
+      return accepted ? { schoolId: accepted.schoolId, role: accepted.role } : null;
     }
     await tx.insert(memberships).values({ userId, schoolId: inv.schoolId, role: inv.role })
       .onConflictDoUpdate({
@@ -104,7 +108,7 @@ export async function acceptStaffInvitation(token: string, userId: string) {
     if (inv.teamId) {
       await tx.insert(coachTeams).values({ schoolId: inv.schoolId, userId, teamId: inv.teamId }).onConflictDoNothing();
     }
-    return inv.schoolId;
+    return { schoolId: inv.schoolId, role: inv.role };
   });
 }
 

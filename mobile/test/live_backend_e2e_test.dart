@@ -139,6 +139,11 @@ void main() {
         expect(find.text('Estadísticas'), findsOneWidget);
         expect(find.textContaining('null'), findsNothing);
         await open(find.byKey(const Key('notices-button')));
+        await tester.scrollUntilVisible(
+          find.text('Llegar 20 minutos antes'),
+          140,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(find.text('Llegar 20 minutos antes'), findsOneWidget);
         await open(find.byKey(const Key('tab-/padres/agenda')));
         await tester.scrollUntilVisible(

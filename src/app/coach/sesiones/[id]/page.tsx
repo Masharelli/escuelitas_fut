@@ -1,3 +1,4 @@
+import { attendanceVersion } from "@/lib/attendance-version";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, asc, eq } from "drizzle-orm";
@@ -48,6 +49,8 @@ export default async function CoachSessionPage({
     note: byStudent.get(s.id)?.note ?? "",
   }));
 
+  const version = attendanceVersion(session.id, roster, session.attendance);
+
   return (
     <div className="mx-auto w-full max-w-2xl">
       <Link
@@ -86,7 +89,12 @@ export default async function CoachSessionPage({
             El equipo no tiene alumnos activos.
           </p>
         ) : (
-          <AttendanceForm sessionId={session.id} players={players} />
+          <AttendanceForm
+            key={version}
+            sessionId={session.id}
+            version={version}
+            players={players}
+          />
         )}
       </Card>
     </div>

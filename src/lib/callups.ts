@@ -43,9 +43,11 @@ export async function setCallups(
 ): Promise<{ addedStudentIds: string[] }> {
   return db.transaction(async (tx) => {
     if (!!target.matchId === !!target.sessionId) throw new Error("Evento inválido");
-    const event = target.matchId
-      ? await tx.query.matches.findFirst({ where: and(eq(matches.id, target.matchId), eq(matches.schoolId, target.schoolId)) })
-      : await tx.query.trainingSessions.findFirst({ where: and(eq(trainingSessions.id, target.sessionId!), eq(trainingSessions.schoolId, target.schoolId)) });
+    const [event] = target.matchId
+      ? await tx.select({ teamId: matches.teamId }).from(matches)
+        .where(and(eq(matches.id, target.matchId), eq(matches.schoolId, target.schoolId))).for("update")
+      : await tx.select({ teamId: trainingSessions.teamId }).from(trainingSessions)
+        .where(and(eq(trainingSessions.id, target.sessionId!), eq(trainingSessions.schoolId, target.schoolId))).for("update");
     if (!event) throw new Error("Evento no encontrado");
     await assertStudentRoster(target.schoolId, event.teamId, studentIds, tx);
     const existing = await tx.query.callups.findMany({

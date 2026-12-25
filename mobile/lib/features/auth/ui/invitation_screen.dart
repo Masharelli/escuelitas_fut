@@ -5,7 +5,9 @@ import '../../../app/session_controller.dart';
 import '../../../core/network/api_error.dart';
 import '../../../shared/widgets/auth_form.dart';
 import '../../../shared/widgets/panel.dart';
-import '../../family/data/family_portal_models.dart';
+import '../../coach/data/coach_repository.dart';
+import '../data/auth_models.dart';
+import '../../family/data/family_portal_models.dart' show InvitationPreview;
 import '../../family/data/family_portal_repository.dart';
 
 /// Revisa una invitación familiar y la acepta solo tras confirmación explícita.
@@ -14,10 +16,12 @@ class InvitationScreen extends StatefulWidget {
     super.key,
     required this.session,
     required this.repository,
+    this.coachRepository,
   });
 
   final SessionController session;
   final FamilyPortalRepository repository;
+  final CoachRepository? coachRepository;
 
   @override
   State<InvitationScreen> createState() => _InvitationScreenState();
@@ -26,6 +30,7 @@ class InvitationScreen extends StatefulWidget {
 class _InvitationScreenState extends State<InvitationScreen> {
   final TextEditingController _link = TextEditingController();
   InvitationPreview? _preview;
+  Json? _staffPreview;
   bool _busy = false;
   String? _error;
 
@@ -56,6 +61,7 @@ class _InvitationScreenState extends State<InvitationScreen> {
       if (e.isNotFound) {
         widget.session.discardInvitation();
         _preview = null;
+        _staffPreview = null;
       }
     } catch (_) {
       error = 'No pudimos abrir la invitación. Inténtalo de nuevo.';
@@ -67,14 +73,23 @@ class _InvitationScreenState extends State<InvitationScreen> {
     });
   }
 
-  Future<void> _loadPreview() => _run(() async {
-    _preview = await widget.repository.previewInvitation(
-      widget.session.pendingInvitationToken!,
-    );
-  });
+  Future<void> _loadPreview() async {
+    if (widget.session.staffInvitation && !widget.session.isAuthenticated) {
+      return;
+    }
+    await _run(() async {
+      final token = widget.session.pendingInvitationToken!;
+      if (widget.session.staffInvitation) {
+        _staffPreview = await widget.coachRepository!.previewInvitation(token);
+      } else {
+        _preview = await widget.repository.previewInvitation(token);
+      }
+    });
+  }
 
   void _openPastedLink() {
-    if (_link.text.contains('/invitacion-coach/')) {
+    if (widget.coachRepository == null &&
+        _link.text.contains('/invitacion-coach/')) {
       setState(
         () =>
             _error =
@@ -87,11 +102,30 @@ class _InvitationScreenState extends State<InvitationScreen> {
       setState(() => _error = 'Pega el enlace completo de tu invitación.');
       return;
     }
+    setState(() => _error = null);
     _loadPreview();
   }
 
   Future<void> _accept() => _run(() async {
     final router = GoRouter.of(context);
+    if (widget.session.staffInvitation) {
+      final session = widget.session;
+      final epoch = session.contextEpoch;
+      final accepted = await widget.coachRepository!.acceptInvitation(
+        session.pendingInvitationToken!,
+      );
+      if (!mounted || session.contextEpoch != epoch) return;
+      final portal =
+          accepted['role'] == 'coach' ? PortalKind.coach : PortalKind.admin;
+      await session.completeStaffInvitation(
+        accepted['schoolId'] as String,
+        portal,
+      );
+      if (mounted) {
+        router.go(portal == PortalKind.coach ? '/coach' : '/portal-pendiente');
+      }
+      return;
+    }
     final accepted = await widget.repository.acceptInvitation(
       widget.session.pendingInvitationToken!,
     );
@@ -101,23 +135,47 @@ class _InvitationScreenState extends State<InvitationScreen> {
 
   void _cancel() {
     widget.session.discardInvitation();
-    context.go(widget.session.isAuthenticated ? '/padres' : '/login');
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go(widget.session.isAuthenticated ? '/' : '/login');
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final preview = _preview;
+    final staff = widget.session.staffInvitation;
+    final staffPreview = _staffPreview;
     final signedIn = widget.session.isAuthenticated;
     final hasToken = widget.session.pendingInvitationToken != null;
 
     return AuthScaffold(
-      title: 'Invitación de tutor',
+      title:
+          staff
+              ? 'Invitación de personal'
+              : (hasToken ? 'Invitación de tutor' : 'Invitación de la escuela'),
       subtitle:
-          preview != null
+          staffPreview != null
+              ? '${staffPreview['schoolName']} te invita a su equipo de trabajo.'
+              : staff && !signedIn
+              ? 'Usa la cuenta con el correo al que te enviaron la invitación.'
+              : preview != null
               ? '${preview.schoolName} te invita a seguir a tu hijo.'
               : 'Copia el enlace que te envió la escuela y pégalo aquí.',
       children: <Widget>[
-        if (preview != null)
+        if (staffPreview != null)
+          Panel(
+            child: Text(
+              [
+                staffPreview['role'] == 'coach'
+                    ? 'Entrenador'
+                    : 'Administrador',
+                if (staffPreview['teamName'] != null) staffPreview['teamName'],
+              ].join(' · '),
+            ),
+          )
+        else if (preview != null)
           Panel(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -159,7 +217,7 @@ class _InvitationScreenState extends State<InvitationScreen> {
           AlertBanner(message: _error!, isError: true),
         ],
         const SizedBox(height: 20),
-        if (preview == null)
+        if (preview == null && staffPreview == null && !(staff && !signedIn))
           FilledButton(
             key: const Key('invitation-open-button'),
             onPressed:
@@ -176,7 +234,13 @@ class _InvitationScreenState extends State<InvitationScreen> {
           FilledButton(
             key: const Key('invitation-accept-button'),
             onPressed: _busy ? null : _accept,
-            child: Text(_busy ? 'Vinculando…' : 'Vincular a mi cuenta'),
+            child: Text(
+              _busy
+                  ? 'Vinculando…'
+                  : staff
+                  ? 'Aceptar invitación'
+                  : 'Vincular a mi cuenta',
+            ),
           )
         else ...<Widget>[
           FilledButton(

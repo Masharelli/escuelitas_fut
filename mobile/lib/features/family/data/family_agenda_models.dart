@@ -1,3 +1,4 @@
+import '../../../shared/attendance.dart';
 import '../../../core/time/school_time.dart';
 
 enum EventKind {
@@ -91,12 +92,14 @@ class EventChildCallup {
     required this.displayName,
     required this.callupId,
     required this.rsvp,
+    this.attendance,
   });
 
   final String studentId;
   final String displayName;
   final String? callupId;
   final CallupRsvpStatus? rsvp;
+  final AttendanceMark? attendance;
 
   bool get hasCallup => callupId != null && rsvp != null;
 
@@ -106,6 +109,7 @@ class EventChildCallup {
       displayName: displayName,
       callupId: callupId,
       rsvp: rsvp ?? this.rsvp,
+      attendance: attendance,
     );
   }
 
@@ -126,6 +130,7 @@ class EventChildCallup {
       displayName: displayName,
       callupId: callupId,
       rsvp: callupId == null ? null : rsvp,
+      attendance: AttendanceMark.tryParse(json['attendanceStatus']),
     );
   }
 }

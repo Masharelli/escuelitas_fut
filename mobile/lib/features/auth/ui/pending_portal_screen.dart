@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../app/session_controller.dart';
 import '../../../shared/widgets/portal_header.dart';
@@ -22,7 +23,10 @@ class PendingPortalScreen extends StatelessWidget {
           body: SafeArea(
             child: Column(
               children: <Widget>[
-                PortalHeader(session: session),
+                PortalHeader(
+                  session: session,
+                  onOpenInvitation: () => context.push('/invitacion'),
+                ),
                 Expanded(
                   child: Center(
                     child: SingleChildScrollView(
@@ -34,7 +38,7 @@ class PendingPortalScreen extends StatelessWidget {
                           title:
                               '${portal?.displayLabel ?? 'Este portal'} continúa en el panel web',
                           description:
-                              'En esta etapa de la app móvil está habilitada la Agenda familiar y confirmación de convocatorias. Usa el panel web para operar ${portal?.displayLabel.toLowerCase() ?? 'este módulo'}.',
+                              'Usa el panel web para gestionar tu institución.',
                           action:
                               hasFamily
                                   ? FilledButton(

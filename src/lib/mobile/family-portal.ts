@@ -217,6 +217,10 @@ export async function getMobileStandings(userId: string, schoolId: string) {
 
 export async function getMobileNotifications(userId: string, schoolId: string) {
   const { targetSchoolIds } = await requireFamilyScope(userId, schoolId);
+  return getMobileNoticeScope(userId, targetSchoolIds);
+}
+
+export async function getMobileNoticeScope(userId: string, targetSchoolIds: string[]) {
   // ponytail: los 40 avisos recientes, igual que la web; paginar cuando la web lo haga.
   const [items, unreadCount] = await Promise.all([
     getMyNotifications(userId, 40, targetSchoolIds),

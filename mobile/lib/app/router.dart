@@ -8,6 +8,9 @@ import '../features/auth/ui/login_screen.dart';
 import '../features/auth/ui/no_access_screen.dart';
 import '../features/auth/ui/pending_portal_screen.dart';
 import '../features/auth/ui/register_screen.dart';
+import '../features/coach/data/coach_repository.dart';
+import '../features/coach/ui/coach_event_forms.dart';
+import '../features/coach/ui/coach_portal.dart';
 import '../features/family/data/family_agenda_repository.dart';
 import '../features/family/data/family_portal_repository.dart';
 import '../features/family/ui/children_screen.dart';
@@ -35,6 +38,7 @@ GoRouter createAppRouter({
   required SessionController session,
   required FamilyAgendaRepository familyAgendaRepository,
   required FamilyPortalRepository familyPortalRepository,
+  CoachRepository? coachRepository,
   String initialLocation = '/padres',
 }) {
   return GoRouter(
@@ -66,7 +70,8 @@ GoRouter createAppRouter({
         return '/login?next=%2Fpadres';
       }
 
-      if (path.startsWith('/invitacion/')) {
+      if (path.startsWith('/invitacion/') ||
+          path.startsWith('/invitacion-coach/')) {
         session.rememberInvitation(path);
         return '/invitacion';
       }
@@ -107,11 +112,21 @@ GoRouter createAppRouter({
         return path == '/sin-acceso' ? null : '/sin-acceso';
       }
 
+      final inCoach = path == '/coach' || path.startsWith('/coach/');
+      if (session.activePortal == PortalKind.coach && coachRepository != null) {
+        if (!inCoach) return '/coach';
+        if ((path == '/coach/aviso' || path == '/coach/editar-evento') &&
+            state.extra == null) {
+          return '/coach';
+        }
+        return null;
+      }
+
       if (session.activePortal != PortalKind.family) {
         return path == '/portal-pendiente' ? null : '/portal-pendiente';
       }
 
-      if (_entryPaths.contains(path)) {
+      if (_entryPaths.contains(path) || inCoach) {
         final next = query['next'] ?? '';
         return next.startsWith('/padres/') ? next : '/padres';
       }
@@ -168,8 +183,10 @@ GoRouter createAppRouter({
             (context, state) => InvitationScreen(
               session: session,
               repository: familyPortalRepository,
+              coachRepository: coachRepository,
             ),
       ),
+      if (coachRepository != null) ..._coachRoutes(session, coachRepository),
       ShellRoute(
         builder:
             (context, state, child) => FamilyShell(
@@ -251,3 +268,75 @@ GoRoute _familyRoute(String path, Widget Function(GoRouterState) build) {
             NoTransitionPage<void>(key: state.pageKey, child: build(state)),
   );
 }
+
+List<GoRoute> _coachRoutes(
+  SessionController session,
+  CoachRepository repository,
+) => [
+  _familyRoute(
+    '/coach',
+    (_) => CoachHome(session: session, repository: repository),
+  ),
+  _familyRoute(
+    '/coach/equipos/:team',
+    (state) => CoachTeamScreen(
+      key: ValueKey(session.contextEpoch),
+      session: session,
+      repository: repository,
+      schoolId: session.activeSchoolId!,
+      teamId: state.pathParameters['team']!,
+    ),
+  ),
+  for (final kind in CoachEventKind.values)
+    _familyRoute(
+      '/coach/equipos/:team/${kind.resource}',
+      (state) => CoachEventsScreen(
+        key: ValueKey(session.contextEpoch),
+        session: session,
+        repository: repository,
+        schoolId: session.activeSchoolId!,
+        teamId: state.pathParameters['team']!,
+        kind: kind,
+      ),
+    ),
+  for (final kind in CoachEventKind.values)
+    for (final resource in [
+      'callups',
+      if (kind == CoachEventKind.match) 'result' else 'attendance',
+    ])
+      _familyRoute(
+        '/coach/eventos/${kind.resource}/:id/$resource',
+        (state) => CoachEventActionScreen(
+          key: ValueKey(session.contextEpoch),
+          session: session,
+          repository: repository,
+          schoolId: session.activeSchoolId!,
+          kind: kind,
+          eventId: state.pathParameters['id']!,
+          resource: resource,
+        ),
+      ),
+  _familyRoute(
+    '/coach/avisos',
+    (_) => CoachInbox(
+      key: ValueKey(session.contextEpoch),
+      session: session,
+      repository: repository,
+      schoolId: session.activeSchoolId!,
+    ),
+  ),
+  _familyRoute(
+    '/coach/aviso',
+    (state) => CoachNoticeEditor(session: session, extra: state.extra),
+  ),
+  _familyRoute('/coach/editar-evento', (state) {
+    final editor = state.extra as EventEditorDestination;
+    return CoachEventEditor(
+      session: session,
+      kind: editor.kind,
+      startsAtLocal: editor.initial,
+      event: editor.event,
+      onSave: editor.save,
+    );
+  }),
+];

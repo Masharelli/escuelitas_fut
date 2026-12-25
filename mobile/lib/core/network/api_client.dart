@@ -227,9 +227,24 @@ class MobileApiClient {
     String path, {
     required Map<String, dynamic> body,
     bool authenticated = false,
+    Map<String, String>? queryParameters,
   }) async {
     return _sendWriteJson(
       method: 'POST',
+      path: path,
+      queryParameters: queryParameters,
+      body: body,
+      authenticated: authenticated,
+    );
+  }
+
+  Future<Map<String, dynamic>> patchJson(
+    String path, {
+    required Map<String, dynamic> body,
+    bool authenticated = true,
+  }) async {
+    return _sendWriteJson(
+      method: 'PATCH',
       path: path,
       body: body,
       authenticated: authenticated,
@@ -281,6 +296,7 @@ class MobileApiClient {
     required String path,
     required Map<String, dynamic> body,
     required bool authenticated,
+    Map<String, String>? queryParameters,
   }) async {
     if (authenticated && _isAccessExpiredLocally) {
       final refreshed = await refreshOnce();
@@ -296,7 +312,7 @@ class MobileApiClient {
     final capturedEpoch = _authEpoch;
     final response = await _send(
       method: method,
-      uri: config.resolve(path),
+      uri: config.resolve(path, queryParameters),
       authenticated: authenticated,
       body: body,
     );
@@ -350,6 +366,10 @@ class MobileApiClient {
         case 'POST':
           return await _http
               .post(uri, headers: headers, body: encoded)
+              .timeout(const Duration(seconds: 15));
+        case 'PATCH':
+          return await _http
+              .patch(uri, headers: headers, body: encoded)
               .timeout(const Duration(seconds: 15));
         case 'PUT':
           return await _http

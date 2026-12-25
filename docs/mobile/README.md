@@ -4,7 +4,7 @@
 
 Construir una sola aplicación Flutter en `mobile/`, con portales según los accesos de cada cuenta. Mantener la web operativa y usar la misma base de datos, usuarios, cobros y reglas. Una convocatoria respondida desde el teléfono debe aparecer al actualizar la web, y viceversa.
 
-**Para delegar** copia el [encargo de ejecución](EJECUCION.md) en una sesión con acceso a este repositorio. La [matriz de cobertura](COBERTURA.md) asigna las 60 páginas actuales a entregas o a la web. El [contrato OpenAPI](openapi.yaml) define las primeras seis operaciones, ya implementadas junto con el cliente en `mobile/`. El hito A está **parcial**: funciona contra el servidor y la web locales, pero falta instalarlo en iOS y Android. Ver el [registro de avances](EJECUCION.md#registro-para-continuar-entre-sesiones). De M3 en adelante es trabajo futuro.
+**Para delegar** copia el [encargo de ejecución](EJECUCION.md) en una sesión con acceso a este repositorio. La [matriz de cobertura](COBERTURA.md) asigna las 60 páginas actuales a entregas o a la web. El [contrato OpenAPI](openapi.yaml) y el cliente Flutter incluyen los recorridos de familias y entrenadores. El [registro de avances](EJECUCION.md#registro-para-continuar-entre-sesiones) documenta el alcance pendiente por plataforma.
 
 ## Qué entregar primero
 
@@ -93,9 +93,9 @@ Cada entrega incluye servidor, interfaz y pruebas salvo donde se indique otra co
 
 ### M4 · Entrenadores y personal
 
-- [ ] Implementar aceptación de invitación del personal, equipos asignados, semáforo de pagos sin montos, entrenamientos, partidos, resultados, convocatorias, avisos individuales y grupales. Compartir acciones de `admin/asistencias`, `admin/partidos`, `admin/callups-actions.ts` y `coach/equipos/[teamId]/notice-actions.ts`.
-- [ ] Para el pase de lista usar los cuatro estados existentes y validar el plantel completo. `replaceForSession` reemplaza la lista. Usar versión compartida con la web y 409 si cambió mientras se editaba. Ofrecer recarga sin sobrescribir a otro entrenador.
-- [ ] Verificar cambios de portal con `alsoCoach`, acceso retirado, equipo ajeno y pérdida de conexión durante el guardado. Una familia debe ver el aviso y el cambio autorizado de asistencia en sus datos.
+- [x] Implementar aceptación de invitación del personal, equipos asignados, semáforo de pagos sin montos, entrenamientos, partidos, resultados, convocatorias, avisos individuales y grupales. Compartir acciones de `admin/asistencias`, `admin/partidos`, `admin/callups-actions.ts` y `coach/equipos/[teamId]/notice-actions.ts`.
+- [x] Para el pase de lista usar los cuatro estados existentes y validar el plantel completo. `replaceForSession` reemplaza la lista. Usar versión compartida con la web y 409 si cambió mientras se editaba. Ofrecer recarga sin sobrescribir a otro entrenador.
+- [ ] Completar en iOS la verificación de cambios de portal con `alsoCoach`, acceso retirado, equipo ajeno y pérdida de conexión durante el guardado. Verificar en el dispositivo que la familia recibe el aviso y ve la asistencia autorizada.
 
 ### M5 · Validar el piloto
 

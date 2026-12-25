@@ -813,7 +813,7 @@ class _ChildCallupRow extends StatelessWidget {
               borderRadius: BorderRadius.circular(8),
             ),
             child: Text(
-              unconvokedLabel,
+              child.attendance?.label ?? unconvokedLabel,
               style: const TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
@@ -832,6 +832,8 @@ class _ChildCallupRow extends StatelessWidget {
       key: Key('child-callup-$callupId'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
+        if (child.attendance != null)
+          Text('Asistencia · ${child.attendance!.label}'),
         Row(
           children: <Widget>[
             Expanded(

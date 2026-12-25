@@ -12,9 +12,9 @@ import { requireInstitutionRole, STAFF_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 import { assertTeamAccess } from "@/lib/coach";
 import { addDays, schoolNow } from "@/lib/calendar";
-import { formatKickoff, toDatetimeLocal } from "@/lib/competition";
+import { insertMatch, notifyMatchChange, recordMatchResult, rescheduleMatch } from "@/lib/coach-events";
+import { formatKickoff } from "@/lib/competition";
 import { syncOwnStanding } from "@/lib/match-events";
-import { guardiansOfTeam, notifyUsers } from "@/lib/notifications";
 import { getTeamGuardianUsers } from "@/lib/guardians";
 
 export type FormState = { error?: string; ok?: boolean } | undefined;
@@ -78,16 +78,9 @@ async function scheduleMatch(formData: FormData, modal: boolean): Promise<FormSt
     if (t) tournamentId = t.id;
   }
 
-  await tdb.matches.insert({
-    teamId: team.id,
-    opponentName: parsed.data.opponentName.trim(),
-    kickoffAt,
-    isHome: parsed.data.isHome !== "away",
-    location: parsed.data.location?.trim() || null,
-    mapUrl: parsed.data.mapUrl?.trim() || null,
-    requiredUniform: parsed.data.requiredUniform?.trim() || null,
-    tournamentId,
-  });
+  await insertMatch(membership.schoolId, team.id, {
+    ...parsed.data, kickoffAt, isHome: parsed.data.isHome !== "away",
+  }, tournamentId);
 
   revalidatePath("/admin/partidos");
   revalidatePath(`/coach/equipos/${team.id}`);
@@ -98,24 +91,6 @@ async function scheduleMatch(formData: FormData, modal: boolean): Promise<FormSt
 }
 
 const editSchema = createSchema.omit({ teamId: true, tournamentId: true });
-
-type NoticeMatch = {
-  schoolId: string;
-  teamId: string;
-  opponentName: string;
-  isHome: boolean;
-};
-
-/** Avisa a los tutores del equipo un cambio en el partido. */
-async function notifyMatchChange(match: NoticeMatch, teamName: string, heading: string, body: string) {
-  await notifyUsers(await guardiansOfTeam(match.teamId), {
-    schoolId: match.schoolId,
-    type: "match_upcoming",
-    title: `${heading}: ${teamName} ${match.isHome ? "vs" : "@"} ${match.opponentName}`,
-    body,
-    link: "/padres/agenda?tipo=partidos",
-  });
-}
 
 /** Cambia los datos de un partido sin perder su convocatoria ni las respuestas. */
 export async function updateMatch(
@@ -139,31 +114,7 @@ export async function updateMatch(
     if (!match) return { error: "Partido no encontrado" };
     await assertTeamAccess(membership, match.teamId);
 
-    const moved = toDatetimeLocal(kickoffAt) !== toDatetimeLocal(match.kickoffAt);
-    const location = parsed.data.location?.trim() || null;
-    // Dar nueva fecha a un partido pospuesto lo vuelve a programar.
-    const status = moved && match.status === "postponed" ? "scheduled" : match.status;
-    const details = {
-      opponentName: parsed.data.opponentName.trim(),
-      isHome: parsed.data.isHome !== "away",
-      location,
-      status,
-    };
-    await tdb.matches.updateById(match.id, {
-      ...details,
-      ...(moved ? { kickoffAt } : {}),
-      mapUrl: parsed.data.mapUrl?.trim() || null,
-      requiredUniform: parsed.data.requiredUniform?.trim() || null,
-    });
-
-    if (status === "scheduled" && kickoffAt > schoolNow() && (moved || location !== match.location)) {
-      await notifyMatchChange(
-        { ...match, ...details },
-        match.team.name,
-        moved ? "Nueva fecha" : "Cambio de lugar",
-        `${formatKickoff(kickoffAt)}${location ? ` · ${location}` : ""}. Revisa tu respuesta a la convocatoria.`
-      );
-    }
+    await rescheduleMatch(match, { ...parsed.data, kickoffAt, isHome: parsed.data.isHome !== "away" });
 
     revalidatePath(`/admin/partidos/${match.id}`);
     revalidatePath(`/coach/partidos/${match.id}`);
@@ -217,46 +168,9 @@ export async function saveResult(
       yellowCards: Math.max(0, Number(formData.get(`yellow_${studentId}`)) || 0),
       redCards: Math.max(0, Number(formData.get(`red_${studentId}`)) || 0),
       minutesPlayed: Math.max(0, Number(formData.get(`min_${studentId}`)) || 0),
-    }))
-    .filter(
-      (r) =>
-        r.goals > 0 ||
-        r.assists > 0 ||
-        r.yellowCards > 0 ||
-        r.redCards > 0 ||
-        r.minutesPlayed > 0
-    );
+    }));
 
-  await tdb.matchPlayerStats.replaceForMatch(matchId, rows);
-  await tdb.matches.updateById(matchId, {
-    ourScore,
-    opponentScore,
-    status: "played",
-  });
-
-  const team = await tdb.teams.findById(match.teamId);
-  if (team) await syncOwnStanding({ ...match, team }, { keepLonger: true });
-
-  // Avisa a los tutores del equipo que ya hay resultado.
-  const recipients = await guardiansOfTeam(match.teamId);
-  if (team && recipients.length > 0) {
-    const outcome =
-      ourScore > opponentScore
-        ? "Victoria"
-        : ourScore < opponentScore
-          ? "Derrota"
-          : "Empate";
-    const scoreline = match.isHome
-      ? `${team.name} ${ourScore}-${opponentScore} ${match.opponentName}`
-      : `${match.opponentName} ${opponentScore}-${ourScore} ${team.name}`;
-    await notifyUsers(recipients, {
-      schoolId: membership.schoolId,
-      type: "match_result",
-      title: `${outcome}: ${scoreline}`,
-      body: `Ya está disponible el resultado del partido de ${team.name}.`,
-      link: "/padres/partidos",
-    });
-  }
+  await recordMatchResult(match, ourScore, opponentScore, rows);
 
   revalidatePath(`/admin/partidos/${matchId}`);
   revalidatePath(`/coach/partidos/${matchId}`);

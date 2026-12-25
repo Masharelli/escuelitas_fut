@@ -99,6 +99,7 @@ class _FamilyShellState extends State<FamilyShell> {
               session: widget.session,
               unreadNotices: _unread,
               onOpenNotices: () => context.go('/padres/avisos'),
+              onOpenInvitation: () => context.push('/invitacion'),
             ),
             Expanded(child: widget.child),
           ],

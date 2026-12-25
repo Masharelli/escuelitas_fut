@@ -1,6 +1,8 @@
 import { and, eq, inArray, type SQL } from "drizzle-orm";
 
 import { db } from "@/db";
+import { attendanceVersion, AttendanceConflict } from "@/lib/attendance-version";
+import { emailNotifications, guardiansOfStudents, insertNotifications } from "@/lib/notifications";
 import { assertStudentRoster } from "@/lib/roster";
 import {
   categories,
@@ -327,10 +329,11 @@ export function tenantDb(schoolId: string) {
         rows: Omit<
           typeof matchPlayerStats.$inferInsert,
           "schoolId" | "matchId"
-        >[]
+        >[],
+        score?: { ourScore: number; opponentScore: number },
       ) => {
-        await db.transaction(async (tx) => {
-          const event = await tx.query.matches.findFirst({ where: and(eq(matches.id, matchId), eq(matches.schoolId, schoolId)) });
+        return db.transaction(async (tx) => {
+          const [event] = await tx.select().from(matches).where(rowIn(matches, matchId, schoolId)).for("update");
           if (!event) throw new Error("Evento no encontrado");
           await assertStudentRoster(schoolId, event.teamId, rows.map((r) => r.studentId), tx);
           await tx
@@ -346,6 +349,10 @@ export function tenantDb(schoolId: string) {
               .insert(matchPlayerStats)
               .values(rows.map((r) => ({ ...r, schoolId, matchId })));
           }
+          if (score) {
+            await tx.update(matches).set({ ...score, status: "played" }).where(rowIn(matches, matchId, schoolId));
+          }
+          return event;
         });
       },
     },
@@ -366,32 +373,57 @@ export function tenantDb(schoolId: string) {
     },
     attendance: {
       ...makeReads(db.query.attendance, attendance, schoolId),
-      /** Reemplaza el pase de lista de una sesión (borra y reinserta). */
+      /** Reemplaza la lista completa y sus avisos internos en una sola transacción. */
       replaceForSession: async (
         sessionId: string,
-        rows: Omit<
-          typeof attendance.$inferInsert,
-          "schoolId" | "sessionId"
-        >[]
+        rows: Omit<typeof attendance.$inferInsert, "schoolId" | "sessionId">[],
+        version: string,
       ) => {
-        await db.transaction(async (tx) => {
-          const event = await tx.query.trainingSessions.findFirst({ where: and(eq(trainingSessions.id, sessionId), eq(trainingSessions.schoolId, schoolId)) });
+        const notice = await db.transaction(async (tx) => {
+          const [event] = await tx.select().from(trainingSessions)
+            .where(rowIn(trainingSessions, sessionId, schoolId)).for("update");
           if (!event) throw new Error("Evento no encontrado");
-          await assertStudentRoster(schoolId, event.teamId, rows.map((r) => r.studentId), tx);
-          await tx
-            .delete(attendance)
-            .where(
-              and(
-                eq(attendance.sessionId, sessionId),
-                eq(attendance.schoolId, schoolId)
-              )
-            );
+
+          const roster = await tx.select({ id: students.id }).from(students).where(and(
+            eq(students.schoolId, schoolId), eq(students.teamId, event.teamId), eq(students.status, "active"),
+          )).for("share");
+          const scope = and(eq(attendance.sessionId, sessionId), eq(attendance.schoolId, schoolId));
+          const previous = await tx.query.attendance.findMany({ where: scope });
+          const byStudent = new Map(previous.map((row) => [row.studentId, row]));
+          const ids = new Set(rows.map((row) => row.studentId));
+          const isComplete = ids.size === rows.length && ids.size === roster.length &&
+            roster.every((player) => ids.has(player.id));
+
+          // Una respuesta perdida no debe repetir avisos ni reemplazar una lista idéntica.
+          if (isComplete && rows.length === previous.length && rows.every((row) => {
+            const old = byStudent.get(row.studentId);
+            return old?.status === (row.status ?? "present") && (old?.note ?? null) === (row.note ?? null);
+          })) return null;
+
+          if (version !== attendanceVersion(sessionId, roster, previous)) throw new AttendanceConflict();
+          if (!isComplete) throw new Error("La lista contiene alumnos inválidos o falta parte del plantel.");
+
+          await tx.delete(attendance).where(scope);
           if (rows.length) {
-            await tx
-              .insert(attendance)
-              .values(rows.map((r) => ({ ...r, schoolId, sessionId })));
+            await tx.insert(attendance).values(rows.map((row) => ({ ...row, schoolId, sessionId })));
           }
+
+          const absent = rows.filter((row) => row.status === "absent" && byStudent.get(row.studentId)?.status !== "absent");
+          if (!absent.length) return null;
+          const guardians = await guardiansOfStudents(absent.map((row) => row.studentId), tx);
+          const recipients = [...new Map([...guardians.values()].flat().map((r) => [r.userId, r])).values()];
+          const team = await tx.query.teams.findFirst({ where: rowIn(teams, event.teamId, schoolId) });
+          const payload = {
+            schoolId,
+            type: "general" as const,
+            title: "Falta registrada",
+            body: `Tu hijo(a) no asistió a "${event.title}"${team ? ` (${team.name})` : ""}.`,
+            link: "/padres",
+          };
+          await insertNotifications(recipients, payload, tx);
+          return { recipients, payload };
         });
+        if (notice) await emailNotifications(notice.recipients, notice.payload);
       },
     },
     expenses: {

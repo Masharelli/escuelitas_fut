@@ -33,6 +33,7 @@ class SessionController extends ChangeNotifier {
   String? _pendingNextPath;
   String? _pendingSchoolHint;
   String? _pendingInvitationToken;
+  bool _staffInvitation = false;
   String? _statusBanner;
   int _contextEpoch = 0;
 
@@ -46,6 +47,7 @@ class SessionController extends ChangeNotifier {
 
   /// Invitación abierta antes de iniciar sesión. Vive solo en memoria.
   String? get pendingInvitationToken => _pendingInvitationToken;
+  bool get staffInvitation => _staffInvitation;
   int get contextEpoch => _contextEpoch;
 
   bool get isAuthenticated =>
@@ -105,17 +107,32 @@ class SessionController extends ChangeNotifier {
 
   /// No notifica: también se invoca dentro de `GoRouter.redirect`.
   void rememberInvitation(String linkOrToken) {
+    _staffInvitation =
+        Uri.tryParse(linkOrToken.trim())?.path.contains('/invitacion-coach/') ??
+        false;
     _pendingInvitationToken = parseInvitationToken(linkOrToken);
   }
 
-  void discardInvitation() => _pendingInvitationToken = null;
+  void discardInvitation() {
+    _pendingInvitationToken = null;
+    _staffInvitation = false;
+  }
 
   /// Tras vincular a un hijo recarga accesos y abre su escuela.
   Future<void> completeInvitation(String schoolId) async {
-    _pendingInvitationToken = null;
+    discardInvitation();
     _pendingNextPath = '/padres';
     _pendingSchoolHint = schoolId;
     await reloadAccount();
+  }
+
+  Future<void> completeStaffInvitation(
+    String schoolId,
+    PortalKind portal,
+  ) async {
+    discardInvitation();
+    await reloadAccount();
+    if (isAuthenticated) selectPortal(portal, preferredSchoolId: schoolId);
   }
 
   Future<void> requestPasswordReset(String email) =>
@@ -270,7 +287,7 @@ class SessionController extends ChangeNotifier {
 
   Future<void> logout() async {
     final result = await _authRepository.logout();
-    _pendingInvitationToken = null;
+    discardInvitation();
     _resetToUnauthenticated(
       banner:
           result.confirmedRemotely
