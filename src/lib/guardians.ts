@@ -127,7 +127,7 @@ export async function getMyChildrenAutopay(userId: string) {
  */
 export async function getTeamGuardianUsers(teamId: string) {
   const roster = await db.query.students.findMany({
-    where: eq(students.teamId, teamId),
+    where: and(eq(students.teamId, teamId), eq(students.status, "active")),
     columns: { id: true },
   });
   const ids = roster.map((s) => s.id);

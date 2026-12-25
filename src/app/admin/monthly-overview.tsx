@@ -6,7 +6,8 @@ import { db } from "@/db";
 import { activityLog, attendance, charges, expenses, teams, trainingSessions } from "@/db/schema";
 import { attendanceRate, countsAsPresent } from "@/lib/attendance";
 import { formatMoney } from "@/lib/billing";
-import { isBillingPeriod } from "@/lib/billing-rules";
+import { billingDate, isBillingPeriod } from "@/lib/billing-rules";
+import { addDays } from "@/lib/calendar";
 import { monthOf } from "@/lib/finance";
 import { tenantDb } from "@/lib/tenant-db";
 import { OverviewMonthPicker } from "./overview-month-picker";
@@ -47,7 +48,7 @@ export async function MonthlyOverview({ schoolId, month }: { schoolId: string; m
   const [income, spending, recordedAttendance, recentActivity] = await Promise.all([
     tenant.charges.findMany({
       columns: { paidAt: true, amountCents: true },
-      where: and(eq(charges.status, "paid"), gte(charges.paidAt, start), lt(charges.paidAt, end)),
+      where: and(eq(charges.status, "paid"), gte(charges.paidAt, addDays(start, -1)), lt(charges.paidAt, addDays(end, 1))),
     }),
     tenant.expenses.findMany({
       columns: { spentOn: true, amountCents: true },
@@ -74,7 +75,9 @@ export async function MonthlyOverview({ schoolId, month }: { schoolId: string; m
   const weeks: Week[] = ["1–7", "8–14", "15–21", `22–${lastDay}`].map((days) => ({ days, income: 0, expenses: 0 }));
   const weekIndex = (day: number) => Math.min(Math.floor((day - 1) / 7), 3);
   for (const payment of income) {
-    if (payment.paidAt) weeks[weekIndex(payment.paidAt.getDate())].income += payment.amountCents;
+    // La consulta trae un día de margen; el mes se decide en hora de la escuela.
+    if (!payment.paidAt || monthOf(payment.paidAt) !== period) continue;
+    weeks[weekIndex(Number(billingDate(payment.paidAt).slice(8)))].income += payment.amountCents;
   }
   for (const expense of spending) {
     weeks[weekIndex(Number(expense.spentOn.slice(8)))].expenses += expense.amountCents;

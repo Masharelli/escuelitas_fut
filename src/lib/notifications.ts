@@ -2,7 +2,7 @@ import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import { db } from "@/db";
 import { notifications, guardianships, students } from "@/db/schema";
-import { sendEmail, renderEmail, emailEnabled } from "@/lib/email";
+import { sendEmails, renderEmail, emailEnabled } from "@/lib/email";
 
 export type NotificationType =
   | "charge_created"
@@ -58,10 +58,10 @@ export async function guardiansOfStudents(
   return map;
 }
 
-/** Tutores de TODOS los alumnos de un equipo, sin repetir usuario. */
+/** Tutores de los alumnos activos de un equipo, sin repetir usuario. */
 export async function guardiansOfTeam(teamId: string): Promise<Recipient[]> {
   const roster = await db.query.students.findMany({
-    where: eq(students.teamId, teamId),
+    where: and(eq(students.teamId, teamId), eq(students.status, "active")),
     columns: { id: true },
   });
   const byStudent = await guardiansOfStudents(roster.map((s) => s.id));
@@ -78,7 +78,7 @@ export async function guardiansOfTeam(teamId: string): Promise<Recipient[]> {
 
 /**
  * Crea avisos in-app para varios destinatarios (un solo INSERT) y, si el correo
- * está configurado, lo envía en paralelo (best-effort). No lanza por el correo.
+ * está configurado, lo envía por lotes (best-effort). No lanza por el correo.
  */
 export async function notifyUsers(
   recipients: Recipient[],
@@ -99,12 +99,10 @@ export async function notifyUsers(
 
   if (emailEnabled()) {
     const html = renderEmail(payload.title, payload.body, payload.link);
-    await Promise.allSettled(
-      recipients
-        .filter((r) => r.email)
-        .map((r) =>
-          sendEmail({ to: r.email as string, subject: payload.title, html })
-        )
+    await sendEmails(
+      recipients.flatMap((r) =>
+        r.email ? [{ to: r.email, subject: payload.title, html }] : []
+      )
     );
   }
 }

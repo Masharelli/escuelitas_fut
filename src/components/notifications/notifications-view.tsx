@@ -29,6 +29,7 @@ function timeAgo(date: Date): string {
   return new Intl.DateTimeFormat("es-MX", {
     day: "numeric",
     month: "short",
+    timeZone: "America/Mexico_City",
   }).format(date);
 }
 

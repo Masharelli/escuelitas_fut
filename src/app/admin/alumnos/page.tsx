@@ -1,7 +1,7 @@
-import { and, asc, count, eq, ilike, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, ilike, inArray, or, sql } from "drizzle-orm";
 
 import { db } from "@/db";
-import { students as studentsTable } from "@/db/schema";
+import { charges, students as studentsTable } from "@/db/schema";
 import { requireInstitutionRole, ADMIN_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 import {
@@ -22,21 +22,25 @@ const isLight = (v: string | undefined): v is TrafficLight =>
 export default async function AlumnosPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; cat?: string; team?: string; pago?: string }>;
+  searchParams: Promise<{ q?: string; cat?: string; team?: string; pago?: string; estado?: string }>;
 }) {
-  const { q, cat, team, pago } = await searchParams;
+  const { q, cat, team, pago, estado } = await searchParams;
   const { membership } = await requireInstitutionRole(ADMIN_ROLES);
   const schoolId = membership.schoolId;
   const tdb = tenantDb(schoolId);
 
   // ¿Hay alumnos en total? (para distinguir "sin alumnos" de "sin resultados")
-  const total = await db
-    .select({ value: count() })
+  const counts = await db
+    .select({ status: studentsTable.status, value: count() })
     .from(studentsTable)
     .where(tdb.students.scope())
-    .then((r) => r[0]?.value ?? 0);
+    .groupBy(studentsTable.status);
+  const active = counts.find((row) => row.status === "active")?.value ?? 0;
+  const inactive = counts.find((row) => row.status === "inactive")?.value ?? 0;
+  const total = active + inactive;
+  const showInactive = estado === "baja";
 
-  const conditions = [];
+  const conditions = [eq(studentsTable.status, showInactive ? "inactive" : "active")];
   if (cat) conditions.push(eq(studentsTable.categoryId, cat));
   if (team) conditions.push(eq(studentsTable.teamId, team));
   if (q) {
@@ -58,10 +62,17 @@ export default async function AlumnosPage({
   });
 
   // Semáforo de pagos para la ficha rápida y el filtro por estado.
-  const [lights, scholarships] = await Promise.all([
+  const [lights, scholarships, billed] = await Promise.all([
     paymentTrafficLights(schoolId, found.map((student) => student.id)),
     activeDiscountsByStudent(schoolId),
+    showInactive && found.length
+      ? tdb.charges.findMany({
+        where: inArray(charges.studentId, found.map((student) => student.id)),
+        columns: { studentId: true },
+      })
+      : [],
   ]);
+  const withCharges = new Set(billed.map((charge) => charge.studentId));
   const students = found
     .filter((student) => !isLight(pago) || lights.get(student.id) === pago)
     .map(({ id, firstName, lastName, photoUrl, guardianName, guardianPhone, category, team }) => {
@@ -72,6 +83,8 @@ export default async function AlumnosPage({
         team: team?.name,
         payment: light && { tone: light, label: TRAFFIC_LIGHT_LABELS[light] },
         scholarships: scholarships.get(id)?.map(scholarshipLabel) ?? [],
+        active: !showInactive,
+        canErase: showInactive && !withCharges.has(id),
       };
     });
 
@@ -84,7 +97,7 @@ export default async function AlumnosPage({
         title="Alumnos"
         subtitle={
           total
-            ? `${total} alumno${total === 1 ? "" : "s"} registrado${total === 1 ? "" : "s"}.`
+            ? `${active} alumno${active === 1 ? "" : "s"} activo${active === 1 ? "" : "s"}${inactive ? ` · ${inactive} de baja` : ""}.`
             : "Registra a los alumnos de tu escuela."
         }
         action={
@@ -136,6 +149,13 @@ export default async function AlumnosPage({
                     TRAFFIC_LIGHT_LABELS[l],
                 })),
               },
+              {
+                key: "estado",
+                label: "Filtrar por situación",
+                allLabel: "Activos",
+                icon: "students",
+                options: [{ value: "baja", label: "Dados de baja" }],
+              },
             ]}
           />
           {students.length === 0 ? (
@@ -143,7 +163,7 @@ export default async function AlumnosPage({
               No encontramos alumnos con esos filtros.
             </p>
           ) : (
-            <StudentDirectory canDelete={membership.role === "owner"} students={students} />
+            <StudentDirectory canManage={membership.role === "owner"} students={students} />
           )}
         </>
       )}

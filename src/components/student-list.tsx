@@ -1,7 +1,8 @@
 import Link from "next/link";
 
+import { ConfirmButton } from "@/components/confirm-button";
 import { Card } from "@/components/ui";
-import { deleteStudent } from "@/app/admin/alumnos/actions";
+import { setStudentStatus } from "@/app/admin/alumnos/actions";
 import { TRAFFIC_LIGHT_LABELS, type TrafficLight } from "@/lib/billing";
 import { StudentAvatar } from "@/components/student-avatar";
 
@@ -30,12 +31,12 @@ export function StudentList({
   students,
   showBadges = true,
   readOnly = false,
-  canDelete = true,
+  canDeactivate = true,
 }: {
   students: StudentRow[];
   showBadges?: boolean;
   readOnly?: boolean;
-  canDelete?: boolean;
+  canDeactivate?: boolean;
 }) {
   return (
     <Card padded={false}>
@@ -85,23 +86,15 @@ export function StudentList({
               >
                 Editar
               </Link>
-              {canDelete && <form action={deleteStudent}>
+              {canDeactivate && <form action={setStudentStatus}>
                 <input type="hidden" name="id" value={s.id} />
-                <button
-                  type="submit"
-                  aria-label={`Eliminar a ${s.firstName}`}
-                  className="flex h-10 w-10 items-center justify-center rounded-lg text-ink-soft transition hover:bg-red-50 hover:text-red-600"
+                <input type="hidden" name="status" value="inactive" />
+                <ConfirmButton
+                  message={`¿Dar de baja a ${s.firstName} ${s.lastName}? Saldrá del equipo y no se le generarán más cuotas. Se conservan su historial y sus cuotas pendientes.`}
+                  className="inline-flex min-h-10 items-center rounded-lg px-3 text-sm font-medium text-ink-soft transition hover:bg-red-50 hover:text-red-600"
                 >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                    <path
-                      d="M4 7h16M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M6 7l1 13h10l1-13"
-                      stroke="currentColor"
-                      strokeWidth="1.8"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                </button>
+                  Dar de baja
+                </ConfirmButton>
               </form>}
             </div>}
           </li>

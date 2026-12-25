@@ -13,6 +13,7 @@ import {
   startOfWeek,
   monthLabel,
   toDayKey,
+  schoolNow,
 } from "@/lib/calendar";
 import { AddButtonLabel, PageHeader } from "@/components/ui";
 import { MonthCalendar, type CalEvent, type DayCell } from "./month-calendar";
@@ -25,7 +26,7 @@ export default async function CalendarioPage({
   const [{ membership }, { m }] = await Promise.all([requireInstitutionRole(ADMIN_ROLES), searchParams]);
   const tdb = tenantDb(membership.schoolId);
 
-  const today = new Date();
+  const today = schoolNow();
   const currentMonth = startOfMonth(today);
   const requestedOffset = Number.parseInt(m ?? "0", 10) || 0;
   const requestedMonth = addMonths(currentMonth, requestedOffset);

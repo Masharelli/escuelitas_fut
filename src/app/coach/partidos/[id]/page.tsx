@@ -7,13 +7,14 @@ import { requireRole } from "@/lib/tenant";
 import { assertTeamAccess } from "@/lib/coach";
 import { tenantDb } from "@/lib/tenant-db";
 import { students as studentsTable, matches as matchesTable } from "@/db/schema";
-import { formatKickoff, MATCH_STATUS_LABELS, type MatchStatus } from "@/lib/competition";
+import { formatKickoff, toDatetimeLocal, MATCH_STATUS_LABELS, type MatchStatus } from "@/lib/competition";
 import { getCallupsForMatch, buildCallupPlayers } from "@/lib/callups";
 import { getTeamGuardianUsers } from "@/lib/guardians";
 import { PageHeader, Card } from "@/components/ui";
 import { CallupManager } from "@/components/callup-manager";
 import { ScorekeeperForm } from "@/components/scorekeeper-form";
 import { ResultForm } from "@/app/admin/partidos/[id]/result-form";
+import { EditMatchForm } from "@/app/admin/partidos/forms";
 
 export default async function CoachMatchPage({
   params,
@@ -77,6 +78,20 @@ export default async function CoachMatchPage({
         title={`${match.team.name} ${match.isHome ? "vs" : "@"} ${match.opponentName}`}
         subtitle={`${formatKickoff(match.kickoffAt)}${match.location ? ` · ${match.location}` : ""} · ${MATCH_STATUS_LABELS[match.status as MatchStatus]}`}
       />
+
+      <Card className="mb-4">
+        <EditMatchForm
+          match={{
+            id: match.id,
+            opponentName: match.opponentName,
+            kickoff: toDatetimeLocal(match.kickoffAt),
+            isHome: match.isHome,
+            location: match.location,
+            mapUrl: match.mapUrl,
+            requiredUniform: match.requiredUniform,
+          }}
+        />
+      </Card>
 
       <Card>
         <ResultForm

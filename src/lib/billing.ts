@@ -61,8 +61,7 @@ export function effectiveMonth(c: {
   createdAt: Date;
 }): string {
   if (c.periodMonth) return c.periodMonth;
-  const d = c.createdAt;
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  return billingDate(c.createdAt).slice(0, 7);
 }
 
 type ChargeLike = {
@@ -70,35 +69,6 @@ type ChargeLike = {
   amountCents: number;
   paidAt: Date | null;
 };
-
-export type ChargesSummary = {
-  paidThisMonthCents: number;
-  pendingCents: number;
-  pendingCount: number;
-};
-
-/** Resumen financiero: cobrado en el mes actual, pendiente total y # pendientes. */
-export function summarizeCharges(
-  rows: ChargeLike[],
-  now: Date
-): ChargesSummary {
-  const y = now.getFullYear();
-  const m = now.getMonth();
-  let paidThisMonthCents = 0;
-  let pendingCents = 0;
-  let pendingCount = 0;
-  for (const c of rows) {
-    if (c.status === "pending") {
-      pendingCents += c.amountCents;
-      pendingCount += 1;
-    } else if (c.status === "paid" && c.paidAt) {
-      if (c.paidAt.getFullYear() === y && c.paidAt.getMonth() === m) {
-        paidThisMonthCents += c.amountCents;
-      }
-    }
-  }
-  return { paidThisMonthCents, pendingCents, pendingCount };
-}
 
 /** Suma de lo pendiente en un conjunto de cargos (saldo). */
 export function pendingBalance(rows: ChargeLike[]): number {

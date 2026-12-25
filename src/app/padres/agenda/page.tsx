@@ -5,6 +5,7 @@ import { RsvpButtons } from "@/components/rsvp-buttons";
 import { EmptyState, PageHeader } from "@/components/ui";
 import { rankTournamentStandings, scoreLabel, TOURNAMENT_FORMAT_LABELS } from "@/lib/competition";
 import { getFamilyPortal } from "@/lib/guardians";
+import { schoolNow } from "@/lib/calendar";
 import { getFamilyAgenda, type AgendaCompetition, type AgendaEvent, type AgendaFilter, type AgendaResponse } from "./data";
 
 const TYPES: { id: AgendaFilter; label: string }[] = [
@@ -30,7 +31,7 @@ export default async function FamilyAgendaPage({ searchParams }: {
   const duplicateNames = new Set(children
     .filter((candidate, index) => children.findIndex((other) => other.firstName === candidate.firstName) !== index)
     .map((candidate) => candidate.firstName));
-  const now = new Date();
+  const now = schoolNow();
   const { events, responses, competitions } = await getFamilyAgenda(agendaChildren, category);
   const upcoming: AgendaEvent[] = [];
   const postponed: AgendaEvent[] = [];

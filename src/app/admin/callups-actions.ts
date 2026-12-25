@@ -10,7 +10,7 @@ import { tenantDb } from "@/lib/tenant-db";
 import { assertTeamAccess } from "@/lib/coach";
 import { matches, trainingSessions } from "@/db/schema";
 import { setCallups } from "@/lib/callups";
-import { notifyStudentGuardians } from "@/lib/notifications";
+import { guardiansOfStudents, notifyUsers } from "@/lib/notifications";
 import { formatKickoff } from "@/lib/competition";
 
 export type FormState = { error?: string; ok?: boolean } | undefined;
@@ -77,17 +77,14 @@ export async function saveCallups(
     studentIds
   );
 
-  await Promise.all(
-    addedStudentIds.map((studentId) =>
-      notifyStudentGuardians(studentId, {
-        schoolId: membership.schoolId,
-        type: notifyType,
-        title: `Convocatoria: ${title}`,
-        body: `Tu hijo(a) fue convocado(a). ${formatKickoff(when)}. Confirma su asistencia.`,
-        link,
-      })
-    )
-  );
+  const guardians = await guardiansOfStudents(addedStudentIds);
+  await notifyUsers([...guardians.values()].flat(), {
+    schoolId: membership.schoolId,
+    type: notifyType,
+    title: `Convocatoria: ${title}`,
+    body: `Tu hijo(a) fue convocado(a). ${formatKickoff(when)}. Confirma su asistencia.`,
+    link,
+  });
 
   if (target === "match") {
     revalidatePath(`/admin/partidos/${targetId}`);

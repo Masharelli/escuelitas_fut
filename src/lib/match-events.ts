@@ -4,8 +4,10 @@ import { db } from "@/db";
 import {
   matchEvents,
   matches,
+  matchPlayerStats,
   memberships,
   coachTeams,
+  students,
   tournamentStandings,
 } from "@/db/schema";
 import { tenantDb } from "@/lib/tenant-db";
@@ -117,20 +119,21 @@ export async function deleteMatchEvent(id: string, schoolId: string, matchId: st
     .where(and(eq(matchEvents.id, id), eq(matchEvents.schoolId, schoolId), eq(matchEvents.matchId, matchId)));
 }
 
-/**
- * Finaliza el partido a partir de los eventos capturados en vivo: fija el
- * marcador y el estado "jugado", genera las estadísticas por jugador
- * (goles/tarjetas) y, si el partido pertenece a un torneo, recalcula la fila
- * de NUESTRO equipo en la tabla de posiciones (los rivales se capturan a mano
- * o con la foto de la liga).
- */
-export async function finalizeMatch(match: {
+type ScoredMatch = {
   id: string;
   schoolId: string;
   teamId: string;
   tournamentId: string | null;
   team: { name: string };
-}) {
+};
+
+/**
+ * Finaliza el partido a partir de los eventos capturados en vivo: fija el
+ * marcador y el estado "jugado", genera las estadísticas por jugador
+ * (goles/tarjetas) y actualiza la fila de NUESTRO equipo en la tabla del
+ * torneo. Conserva asistencias y minutos, que solo se capturan a mano.
+ */
+export async function finalizeMatch(match: ScoredMatch) {
   const tdb = tenantDb(match.schoolId);
   const events = await getMatchEvents(match.schoolId, match.id);
   const { ours, opp } = liveScore(events);
@@ -141,18 +144,21 @@ export async function finalizeMatch(match: {
     opponentScore: opp,
   });
 
-  // Estadísticas por jugador a partir de los eventos con alumno.
-  const byStudent = new Map<
-    string,
-    { goals: number; yellowCards: number; redCards: number }
-  >();
+  const [saved, roster] = await Promise.all([
+    tdb.matchPlayerStats.findMany({ where: eq(matchPlayerStats.matchId, match.id) }),
+    tdb.students.findMany({ where: eq(students.teamId, match.teamId), columns: { id: true } }),
+  ]);
+  const onTeam = new Set(roster.map((student) => student.id));
+  const emptyStats = { goals: 0, yellowCards: 0, redCards: 0, assists: 0, minutesPlayed: 0 };
+  const byStudent = new Map<string, typeof emptyStats>();
+  for (const { studentId, assists, minutesPlayed } of saved) {
+    if (onTeam.has(studentId) && (assists || minutesPlayed)) {
+      byStudent.set(studentId, { ...emptyStats, assists, minutesPlayed });
+    }
+  }
   for (const e of events) {
     if (!e.studentId) continue;
-    const s = byStudent.get(e.studentId) ?? {
-      goals: 0,
-      yellowCards: 0,
-      redCards: 0,
-    };
+    const s = byStudent.get(e.studentId) ?? { ...emptyStats };
     if (e.type === "goal") s.goals++;
     else if (e.type === "yellow") s.yellowCards++;
     else if (e.type === "red") s.redCards++;
@@ -162,23 +168,73 @@ export async function finalizeMatch(match: {
     match.id,
     [...byStudent.entries()].map(([studentId, s]) => ({ studentId, ...s }))
   );
+  await syncOwnStanding(match);
+}
 
-  if (!match.tournamentId) return;
+/**
+ * Quita un evento. Si el marcador guardado salió de la captura en vivo, lo
+ * recalcula; al quitar el final, el partido vuelve a quedar en curso. Un
+ * resultado corregido a mano no se toca.
+ */
+export async function removeMatchEvent(
+  match: ScoredMatch & { status: string; ourScore: number | null; opponentScore: number | null },
+  eventId: string
+) {
+  const before = await getMatchEvents(match.schoolId, match.id);
+  if (!before.some((e) => e.id === eventId)) return;
+  await deleteMatchEvent(eventId, match.schoolId, match.id);
 
-  // Recalcula nuestra fila del torneo con TODOS los partidos jugados de este
-  // equipo en ese torneo.
-  const played = await tdb.matches.findMany({
-    where: and(
-      eq(matches.tournamentId, match.tournamentId),
-      eq(matches.teamId, match.teamId)
-    ),
-    columns: { status: true, ourScore: true, opponentScore: true },
+  const score = liveScore(before);
+  const fromLive = match.status === "played"
+    && before.some((e) => e.type === "full_time")
+    && match.ourScore === score.ours
+    && match.opponentScore === score.opp;
+  if (!fromLive) return;
+
+  if (before.some((e) => e.id !== eventId && e.type === "full_time")) {
+    await finalizeMatch(match);
+    return;
+  }
+  await tenantDb(match.schoolId).matches.updateById(match.id, {
+    status: "scheduled",
+    ourScore: null,
+    opponentScore: null,
   });
-  const r = teamRecord(played);
+  await syncOwnStanding(match);
+}
 
-  const row = {
-    teamName: match.team.name,
-    isOurs: true,
+/**
+ * Recalcula la fila de nuestro equipo en la tabla del torneo con sus partidos
+ * jugados (los rivales se capturan a mano o con la foto de la liga). Con
+ * `keepLonger` respeta una fila que ya cuenta más partidos de los registrados
+ * aquí, porque la escuela la lleva a mano.
+ */
+export async function syncOwnStanding(
+  match: Omit<ScoredMatch, "id">,
+  { keepLonger = false } = {}
+) {
+  if (!match.tournamentId) return;
+  const tdb = tenantDb(match.schoolId);
+  const [games, rows] = await Promise.all([
+    tdb.matches.findMany({
+      where: eq(matches.tournamentId, match.tournamentId),
+      columns: { teamId: true, status: true, ourScore: true, opponentScore: true },
+    }),
+    tdb.tournamentStandings.findMany({
+      where: and(
+        eq(tournamentStandings.tournamentId, match.tournamentId),
+        eq(tournamentStandings.isOurs, true)
+      ),
+    }),
+  ]);
+  const r = teamRecord(games.filter((game) => game.teamId === match.teamId));
+  // Con varios equipos propios en el torneo, cada uno conserva su fila.
+  const onlyTeam = games.every((game) => game.teamId === match.teamId);
+  const existing = rows.find((row) => row.teamName === match.team.name)
+    ?? (onlyTeam ? rows[0] : undefined);
+  if (keepLonger && existing && existing.played > r.pj) return;
+
+  const record = {
     played: r.pj,
     won: r.w,
     drawn: r.d,
@@ -186,19 +242,14 @@ export async function finalizeMatch(match: {
     goalsFor: r.gf,
     goalsAgainst: r.ga,
   };
-  const existing = await db.query.tournamentStandings.findFirst({
-    where: and(
-      eq(tournamentStandings.tournamentId, match.tournamentId),
-      eq(tournamentStandings.schoolId, match.schoolId),
-      eq(tournamentStandings.isOurs, true)
-    ),
-  });
   if (existing) {
-    await tdb.tournamentStandings.updateById(existing.id, row);
-  } else {
+    await tdb.tournamentStandings.updateById(existing.id, record);
+  } else if (r.pj > 0) {
     await tdb.tournamentStandings.insert({
       tournamentId: match.tournamentId,
-      ...row,
+      teamName: match.team.name,
+      isOurs: true,
+      ...record,
     });
   }
 }

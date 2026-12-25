@@ -1,4 +1,4 @@
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 
 import { db } from "@/db";
 import { students as studentsTable } from "@/db/schema";
@@ -40,7 +40,7 @@ export default async function EstadisticoPage({
   }
 
   const roster = await db.query.students.findMany({
-    where: eq(studentsTable.teamId, match.teamId),
+    where: and(eq(studentsTable.teamId, match.teamId), eq(studentsTable.status, "active")),
     orderBy: [asc(studentsTable.lastName), asc(studentsTable.firstName)],
     columns: { id: true, firstName: true, lastName: true },
   });

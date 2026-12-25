@@ -1,3 +1,4 @@
+import type Stripe from "stripe";
 import { and, eq } from "drizzle-orm";
 
 import { db } from "@/db";
@@ -9,8 +10,8 @@ import { getStripe } from "@/lib/stripe";
  * Cobros de INSCRIPCIÓN de liga (Fase L4). Reusa la cuenta de Stripe Connect de
  * la organización (la liga cobra a su propia cuenta, igual que la academia). El
  * pagador (responsable del equipo) NO necesita cuenta: paga por un enlace
- * público /pagar/[id]; la confirmación al volver marca el cargo (el webhook solo
- * hace falta para robustez ante pestañas cerradas).
+ * público /pagar/[id]. El pago se registra al volver del Checkout o por el
+ * webhook, lo que ocurra primero.
  */
 
 /**
@@ -54,14 +55,28 @@ export async function createRegistrationCheckout(
   const charge = await db.query.leagueCharges.findFirst({
     where: eq(leagueCharges.id, chargeId),
   });
-  if (!charge || charge.status === "paid") return null;
+  if (!charge || charge.status !== "pending") return null;
 
   const school = await db.query.schools.findFirst({
     where: eq(schools.id, charge.schoolId),
   });
   if (!school?.stripeAccountId || !school.stripeChargesEnabled) return null;
 
-  const session = await getStripe().checkout.sessions.create(
+  const stripe = getStripe();
+  // Reutiliza el enlace abierto para que un mismo cargo no se pague dos veces.
+  if (charge.stripeCheckoutId) {
+    const prior = await stripe.checkout.sessions.retrieve(
+      charge.stripeCheckoutId,
+      undefined,
+      { stripeAccount: school.stripeAccountId }
+    );
+    if (prior.status === "open") return prior.url;
+    if (prior.status === "complete") {
+      return `${origin}/pagar/${charge.id}?session=${prior.id}`;
+    }
+  }
+
+  const session = await stripe.checkout.sessions.create(
     {
       mode: "payment",
       line_items: [
@@ -117,21 +132,49 @@ export async function confirmRegistrationCheckout(
     undefined,
     { stripeAccount: school.stripeAccountId }
   );
-  if (session.payment_status === "paid") {
-    await db
-      .update(leagueCharges)
-      .set({
-        status: "paid",
-        paidAt: new Date(),
-        stripePaymentIntentId:
-          typeof session.payment_intent === "string"
-            ? session.payment_intent
-            : null,
-      })
-      .where(eq(leagueCharges.id, charge.id));
-    return true;
+  await recordRegistrationPayment(session, school.stripeAccountId);
+  const updated = await db.query.leagueCharges.findFirst({
+    where: eq(leagueCharges.id, charge.id),
+    columns: { status: true },
+  });
+  return updated?.status === "paid";
+}
+
+/**
+ * Marca pagada la inscripción de una sesión de Checkout ya cobrada. Comprueba
+ * que la cuenta, el importe y la moneda correspondan al cargo pendiente.
+ */
+export async function recordRegistrationPayment(
+  session: Stripe.Checkout.Session,
+  stripeAccountId: string
+): Promise<boolean> {
+  const chargeId = session.metadata?.leagueChargeId;
+  if (!chargeId || session.payment_status !== "paid" || session.amount_total === null || !session.currency) {
+    return false;
   }
-  return false;
+  const school = await db.query.schools.findFirst({
+    where: eq(schools.stripeAccountId, stripeAccountId),
+    columns: { id: true },
+  });
+  if (!school) return false;
+  const updated = await db
+    .update(leagueCharges)
+    .set({
+      status: "paid",
+      paidAt: new Date(),
+      stripeCheckoutId: session.id,
+      stripePaymentIntentId:
+        typeof session.payment_intent === "string" ? session.payment_intent : null,
+    })
+    .where(and(
+      eq(leagueCharges.id, chargeId),
+      eq(leagueCharges.schoolId, school.id),
+      eq(leagueCharges.status, "pending"),
+      eq(leagueCharges.amountCents, session.amount_total),
+      eq(leagueCharges.currency, session.currency.toUpperCase()),
+    ))
+    .returning({ id: leagueCharges.id });
+  return updated.length > 0;
 }
 
 /** Resumen de inscripciones de una temporada: cobrado y pendiente (centavos). */

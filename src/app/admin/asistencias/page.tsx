@@ -9,6 +9,7 @@ import { type AttendanceStatus, countsAsPresent, SESSION_KIND_LABELS } from "@/l
 import { formatKickoff } from "@/lib/competition";
 import { ADMIN_ROLES, requireInstitutionRole } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
+import { schoolNow } from "@/lib/calendar";
 import { CreateSessionForm } from "./forms";
 import { SchedulePanel } from "./schedule-panel";
 
@@ -53,7 +54,7 @@ export default async function AsistenciasPage({
   const selectedTeam = teams.find((team) => team.id === equipo);
   const selectedKind = tipo === "training" || tipo === "event" ? tipo : undefined;
   const visibleTeams = selectedTeam ? [selectedTeam] : teams;
-  const now = new Date();
+  const now = schoolNow();
   const upcomingByTeam = new Map<string, Session[]>();
   const past: HistorySession[] = [];
   for (const session of allSessions) {

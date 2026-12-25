@@ -18,6 +18,7 @@ import {
   MATCH_STATUS_LABELS,
   type MatchStatus,
 } from "@/lib/competition";
+import { ConfirmButton } from "@/components/confirm-button";
 import { PageHeader, Card } from "@/components/ui";
 import { AddStandingForm } from "../forms";
 import {
@@ -175,12 +176,12 @@ export default async function TorneoDetailPage({
       <div className="mt-8 border-t border-ink/10 pt-4">
         <form action={deleteTournament}>
           <input type="hidden" name="id" value={tournament.id} />
-          <button
-            type="submit"
+          <ConfirmButton
+            message="¿Eliminar este torneo? Se borra su tabla; los partidos se conservan."
             className="rounded-full px-3 py-1.5 text-xs font-medium text-ink-soft transition hover:bg-red-50 hover:text-red-600"
           >
             Eliminar torneo
-          </button>
+          </ConfirmButton>
         </form>
       </div>
     </div>

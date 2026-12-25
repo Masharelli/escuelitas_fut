@@ -4,6 +4,7 @@ import { recordActivity } from "@/lib/activity";
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { and, eq, notExists } from "drizzle-orm";
 import { z } from "zod";
 
 import { requireInstitutionRole, ADMIN_ROLES } from "@/lib/tenant";
@@ -11,7 +12,7 @@ import { tenantDb } from "@/lib/tenant-db";
 import { saveImage, hasUpload } from "@/lib/uploads";
 import { createInvitation, revokeInvitation } from "@/lib/invitations";
 import { db } from "@/db";
-import { students, studentDiscounts } from "@/db/schema";
+import { charges, students, studentDiscounts } from "@/db/schema";
 import { billingDate } from "@/lib/billing-rules";
 
 export type FormState = { error?: string } | undefined;
@@ -279,13 +280,33 @@ export async function revokeGuardianInvitation(formData: FormData) {
   });
 }
 
+/** Da de baja o reactiva a un alumno. Conserva sus pagos, listas y estadísticas. */
+export async function setStudentStatus(formData: FormData) {
+  const { membership, session } = await requireInstitutionRole(["owner"]);
+  const status = formData.get("status") === "active" ? "active" : "inactive";
+  const action = status === "active" ? "Reactivar alumno" : "Dar de baja alumno";
+  return recordActivity(membership, session.user.name, action, formData, async () => {
+    const id = String(formData.get("id") ?? "");
+    if (id) await tenantDb(membership.schoolId).students.updateById(id, { status });
+    revalidatePath("/admin/alumnos");
+    revalidatePath("/admin/equipos/[teamId]", "page");
+    revalidatePath("/coach/equipos/[teamId]", "page");
+  });
+}
+
+/** Elimina a un alumno dado de baja, solo si no tiene cargos ni pagos que se perderían. */
 export async function deleteStudent(formData: FormData) {
   const { membership, session } = await requireInstitutionRole(["owner"]);
   return recordActivity(membership, session.user.name, "Eliminar alumno", formData, async () => {
-  const id = String(formData.get("id") ?? "");
-  if (id) {
-    await tenantDb(membership.schoolId).students.deleteById(id);
-  }
-  revalidatePath("/admin/alumnos");
+    const id = String(formData.get("id") ?? "");
+    if (id) {
+      await db.delete(students).where(and(
+        eq(students.id, id),
+        eq(students.schoolId, membership.schoolId),
+        eq(students.status, "inactive"),
+        notExists(db.select({ id: charges.id }).from(charges).where(eq(charges.studentId, students.id))),
+      ));
+    }
+    revalidatePath("/admin/alumnos");
   });
 }

@@ -14,7 +14,7 @@ import {
   getMatchEvents,
   getMatchForScorekeeper,
   liveScore,
-  deleteMatchEvent,
+  removeMatchEvent,
   finalizeMatch,
   PHASE_EVENTS,
   type MatchEventType,
@@ -127,7 +127,9 @@ export async function deleteEventAction(formData: FormData) {
   const match = await requireScorekeeper(matchId, session.user.id);
   const operator = await db.query.memberships.findFirst({ where: and(eq(memberships.schoolId, match.schoolId), eq(memberships.userId, session.user.id)), columns: { role: true } });
   return recordActivity({ schoolId: match.schoolId, userId: session.user.id, role: operator?.role ?? "parent" }, session.user.name, "Eliminar evento de partido", formData, async () => {
-  if (eventId) await deleteMatchEvent(eventId, match.schoolId, matchId);
+  if (eventId) await removeMatchEvent(match, eventId);
   revalidatePath(`/estadistico/${matchId}`);
+  revalidatePath(`/admin/partidos/${matchId}`);
+  revalidatePath(`/coach/partidos/${matchId}`);
   });
 }

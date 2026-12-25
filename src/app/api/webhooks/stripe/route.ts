@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { schools } from "@/db/schema";
 import { getStripe } from "@/lib/stripe";
 import { recordStripeChargePayment } from "@/lib/billing";
+import { recordRegistrationPayment } from "@/lib/league-billing";
 
 /**
  * Webhook de Stripe. En local, reenvía los eventos con el Stripe CLI:
@@ -40,10 +41,11 @@ export async function POST(req: Request) {
         .where(eq(schools.stripeAccountId, account.id));
       break;
     }
-    // Un papá completó el pago de un cargo.
+    // Se completó el pago de un cargo de alumno o de una inscripción de liga.
     case "checkout.session.completed":
     case "checkout.session.async_payment_succeeded": {
       const session = event.data.object as Stripe.Checkout.Session;
+      if (event.account) await recordRegistrationPayment(session, event.account);
       const chargeId = session.metadata?.chargeId;
       if (event.account && chargeId && session.payment_status === "paid" && session.amount_total !== null
         && session.currency && typeof session.payment_intent === "string") {

@@ -9,10 +9,11 @@ import {
   students as studentsTable,
   trainingSessions as sessionsTable,
 } from "@/db/schema";
-import { formatKickoff } from "@/lib/competition";
+import { formatKickoff, toDatetimeLocal } from "@/lib/competition";
 import { SESSION_KIND_LABELS, type SessionKind } from "@/lib/attendance";
 import { PageHeader, Card } from "@/components/ui";
 import { AttendanceForm } from "@/app/admin/asistencias/[id]/attendance-form";
+import { EditSessionForm } from "@/app/admin/asistencias/forms";
 
 export default async function CoachSessionPage({
   params,
@@ -66,6 +67,18 @@ export default async function CoachSessionPage({
           session.location ? ` · ${session.location}` : ""
         }`}
       />
+
+      <Card className="mb-4">
+        <EditSessionForm
+          session={{
+            id: session.id,
+            kind: session.kind,
+            title: session.title,
+            startsAt: toDatetimeLocal(session.startsAt),
+            location: session.location,
+          }}
+        />
+      </Card>
 
       <Card>
         {players.length === 0 ? (

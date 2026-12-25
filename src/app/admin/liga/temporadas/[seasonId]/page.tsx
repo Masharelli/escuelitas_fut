@@ -15,6 +15,7 @@ import { sportConfig, type Sport } from "@/lib/sports";
 import { computeStandings } from "@/lib/league";
 import { refreshConnectStatus } from "@/lib/stripe";
 import { formatMoney } from "@/lib/billing";
+import { ConfirmButton } from "@/components/confirm-button";
 import { PageHeader, Card, EmptyState } from "@/components/ui";
 import { RegisterTeamForm } from "../forms";
 import {
@@ -174,8 +175,8 @@ export default async function SeasonDetailPage({
             </form>
             <form action={deleteSeason}>
               <input type="hidden" name="id" value={season.id} />
-              <button
-                type="submit"
+              <ConfirmButton
+                message="¿Eliminar esta temporada? Se borran su calendario, resultados y pagos de inscripción."
                 aria-label="Eliminar temporada"
                 title="Eliminar temporada"
                 className="inline-flex h-8 w-8 items-center justify-center rounded-full text-ink-soft transition hover:bg-red-50 hover:text-red-600"
@@ -183,7 +184,7 @@ export default async function SeasonDetailPage({
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                   <path d="M4 7h16M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M6 7l1 13h10l1-13" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
-              </button>
+              </ConfirmButton>
             </form>
           </div>
         }
@@ -441,12 +442,12 @@ export default async function SeasonDetailPage({
         {hasSchedule ? (
           <form action={clearSchedule}>
             <input type="hidden" name="seasonId" value={season.id} />
-            <button
-              type="submit"
+            <ConfirmButton
+              message="¿Borrar el calendario? También se borran los resultados y estadísticas de sus partidos."
               className="rounded-full border border-ink/15 px-3 py-1.5 text-xs font-medium text-ink-soft transition hover:border-red-200 hover:bg-red-50 hover:text-red-600"
             >
               Borrar calendario
-            </button>
+            </ConfirmButton>
           </form>
         ) : (
           teamIds.length >= 2 && (

@@ -8,6 +8,7 @@ import { leagueTeams, matches, seasons, students, teams } from "@/db/schema";
 import { requireRole, ADMIN_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 import { institutionAccess, institutionDate } from "@/lib/plan";
+import { schoolNow } from "@/lib/calendar";
 import { MonthlyOverview } from "./monthly-overview";
 
 type DashboardLink = { icon: NavIcon; label: string; href: string };
@@ -72,11 +73,11 @@ export default async function AdminHomePage({ searchParams }: {
   }
 
   const [[studentCount], [teamCount], [upcomingCount]] = await Promise.all([
-    db.select({ value: count() }).from(students).where(tdb.students.scope()),
+    db.select({ value: count() }).from(students).where(tdb.students.scope(eq(students.status, "active"))),
     db.select({ value: count() }).from(teams).where(tdb.teams.scope()),
     db.select({ value: count() }).from(matches).where(tdb.matches.scope(and(
       eq(matches.status, "scheduled"),
-      gte(matches.kickoffAt, new Date()),
+      gte(matches.kickoffAt, schoolNow()),
     ))),
   ]);
 

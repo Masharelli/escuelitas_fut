@@ -6,13 +6,15 @@ import { and, asc, eq } from "drizzle-orm";
 import { requireInstitutionRole, ADMIN_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 import { students as studentsTable, matches as matchesTable } from "@/db/schema";
-import { formatKickoff, MATCH_STATUS_LABELS, type MatchStatus } from "@/lib/competition";
+import { formatKickoff, toDatetimeLocal, MATCH_STATUS_LABELS, type MatchStatus } from "@/lib/competition";
 import { getCallupsForMatch, buildCallupPlayers } from "@/lib/callups";
 import { getTeamGuardianUsers } from "@/lib/guardians";
+import { ConfirmButton } from "@/components/confirm-button";
 import { PageHeader, Card } from "@/components/ui";
 import { CallupManager } from "@/components/callup-manager";
 import { ScorekeeperForm } from "@/components/scorekeeper-form";
 import { ResultForm } from "./result-form";
+import { EditMatchForm } from "../forms";
 import { setMatchStatus, deleteMatch } from "../actions";
 
 export default async function MatchDetailPage({
@@ -107,6 +109,20 @@ export default async function MatchDetailPage({
         </div>
       )}
 
+      <Card className="mb-4">
+        <EditMatchForm
+          match={{
+            id: match.id,
+            opponentName: match.opponentName,
+            kickoff: toDatetimeLocal(match.kickoffAt),
+            isHome: match.isHome,
+            location: match.location,
+            mapUrl: match.mapUrl,
+            requiredUniform: match.requiredUniform,
+          }}
+        />
+      </Card>
+
       <Card>
         <ResultForm
           matchId={match.id}
@@ -147,16 +163,16 @@ export default async function MatchDetailPage({
           <StatusButton matchId={match.id} status="postponed" label="Posponer" />
         )}
         {match.status !== "scheduled" && match.status !== "played" && (
-          <StatusButton matchId={match.id} status="scheduled" label="Reprogramar" />
+          <StatusButton matchId={match.id} status="scheduled" label="Reactivar partido" />
         )}
         <form action={deleteMatch} className="ml-auto">
           <input type="hidden" name="matchId" value={match.id} />
-          <button
-            type="submit"
+          <ConfirmButton
+            message="¿Eliminar este partido? Se borran su convocatoria, resultado y estadísticas."
             className="rounded-full px-3 py-1.5 text-xs font-medium text-ink-soft transition hover:bg-red-50 hover:text-red-600"
           >
             Eliminar
-          </button>
+          </ConfirmButton>
         </form>
       </div>
     </div>

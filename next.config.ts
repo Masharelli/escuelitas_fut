@@ -5,6 +5,10 @@ const nextConfig: NextConfig = {
     return [{
       source: "/restablecer-contrasena",
       headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
+    }, {
+      // Portales y enlaces personales: pueden mostrar datos de menores.
+      source: "/:section(admin|padres|coach|onboarding|acceso-familias|confirmar|invitacion|invitacion-coach|pagar|estadistico)/:path*",
+      headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
     }];
   },
   experimental: {

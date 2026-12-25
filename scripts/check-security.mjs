@@ -39,7 +39,7 @@ registerHooks({
     if (url === "security:db") return { format: "module", source: "export const db = globalThis.securityDb;", shortCircuit: true };
     if (url === "security:stripe") return {
       format: "module",
-      source: "export default class Stripe { paymentIntents = { create: (...args) => globalThis.securityStripePayment(...args) }; }",
+      source: "export default class Stripe { checkout = { sessions: { retrieve: (...args) => globalThis.securityCheckout.retrieve(...args), create: (...args) => globalThis.securityCheckout.create(...args) } }; paymentIntents = { create: (...args) => globalThis.securityStripePayment(...args) }; }",
       shortCircuit: true,
     };
     if (url === "security:institution-billing") return {
@@ -599,17 +599,142 @@ try {
     assert.equal(checkouts.length, 0);
     assert.deepEqual(await initializeInstitutionCheckout(createdSchoolId), { type: "embedded", clientSecret });
     assert.deepEqual(checkouts, [createdSchoolId]);
+    // Horarios: 6 pm de México sigue siendo "próximo" a mediodía, en cualquier zona del servidor.
+    const { schoolNow } = await import("@/lib/calendar");
+    const { monthOf } = await import("@/lib/finance");
+    assert.ok(new Date("2026-12-26T18:00") > schoolNow(new Date("2026-12-26T18:01:00Z")));
+    assert.ok(new Date("2026-12-26T18:00") < schoolNow(new Date("2026-12-27T00:01:00Z")));
+    assert.equal(monthOf(new Date("2027-01-01T01:00:00Z")), "2026-12");
+
+    // Partidos: reprogramar conserva respuestas y avisa; cancelar avisa una sola vez.
+    const { toDatetimeLocal } = await import("@/lib/competition");
+    const matchActions = await import("@/app/admin/partidos/actions");
+    const sessionActions = await import("@/app/admin/asistencias/actions");
+    const studentActions = await import("@/app/admin/alumnos/actions");
+    const { removeMatchEvent, finalizeMatch } = await import("@/lib/match-events");
+    actor(owner);
+    globalThis.securitySchool = school.id;
+    const notified = async (text) => (await getMyNotifications(user.id, 200, [school.id])).filter((notice) => notice.title.startsWith(text)).length;
+    const [cup] = await tx.insert(schema.tournaments).values({ schoolId: school.id, name: "Copa" }).returning();
+    const [game] = await tx.insert(schema.matches).values({
+      schoolId: school.id, teamId: team.id, tournamentId: cup.id, opponentName: "Rival", kickoffAt: new Date("2041-05-01T10:00"),
+    }).returning();
+    const reloadGame = () => tx.query.matches.findFirst({ where: eq(schema.matches.id, game.id), with: { team: true } });
+    await setCallups({ schoolId: school.id, matchId: game.id }, [student.id]);
+    await tx.update(schema.callups).set({ rsvp: "yes" }).where(eq(schema.callups.matchId, game.id));
+    const edit = (kickoff, extra = {}) => matchActions.updateMatch(undefined, form({ matchId: game.id, opponentName: "Rival", kickoff, isHome: "home", ...extra }));
+    assert.deepEqual(await edit("2041-05-01T10:00"), { ok: true });
+    assert.equal(await notified("Nueva fecha"), 0);
+    await matchActions.setMatchStatus(form({ matchId: game.id, status: "postponed" }));
+    await matchActions.setMatchStatus(form({ matchId: game.id, status: "postponed" }));
+    assert.equal(await notified("Partido pospuesto"), 1);
+    assert.deepEqual(await edit("2041-05-08T12:30"), { ok: true });
+    assert.equal(await notified("Nueva fecha"), 1);
+    assert.equal((await reloadGame()).status, "scheduled");
+    assert.equal(toDatetimeLocal((await reloadGame()).kickoffAt), "2041-05-08T12:30");
+    assert.equal((await tx.query.callups.findFirst({ where: eq(schema.callups.matchId, game.id) })).rsvp, "yes");
+    const [foreignGame] = await tx.insert(schema.matches).values({ schoolId: foreignSchool.id, teamId: foreignTeam.id, opponentName: "X", kickoffAt: new Date("2041-05-01T10:00") }).returning();
+    assert.ok((await edit("2041-06-01T10:00", { matchId: foreignGame.id })).error);
+    assert.deepEqual(await sessionActions.updateSession(undefined, form({ sessionId: session.id, kind: "training", title: "Test", startsAt: "2041-05-02T17:00" })), { ok: true });
+    assert.equal(toDatetimeLocal((await tdb.sessions.findById(session.id)).startsAt), "2041-05-02T17:00");
+    assert.equal((await tdb.attendance.findMany({ where: eq(schema.attendance.sessionId, session.id) })).length, 1);
+
+    // Marcador en vivo: corregir eventos corrige el resultado, la tabla y conserva asistencias.
+    const ownRow = () => tx.query.tournamentStandings.findFirst({ where: eq(schema.tournamentStandings.tournamentId, cup.id) });
+    const addEvent = (type, studentId) => addMatchEvent({ schoolId: school.id, matchId: game.id, type, studentId });
+    await tdb.matchPlayerStats.replaceForMatch(game.id, [{ studentId: teammate.id, assists: 2, minutesPlayed: 40 }]);
+    const goal = await addEvent("goal", student.id);
+    await addEvent("goal", student.id);
+    const final = await addEvent("full_time");
+    await finalizeMatch(await reloadGame());
+    assert.equal((await ownRow()).goalsFor, 2);
+    await removeMatchEvent(await reloadGame(), goal.id);
+    assert.equal((await reloadGame()).ourScore, 1);
+    assert.equal((await ownRow()).goalsFor, 1);
+    const gameStats = await tdb.matchPlayerStats.findMany({ where: eq(schema.matchPlayerStats.matchId, game.id) });
+    assert.equal(gameStats.find((row) => row.studentId === student.id).goals, 1);
+    assert.equal(gameStats.find((row) => row.studentId === teammate.id).assists, 2);
+    await removeMatchEvent(await reloadGame(), final.id);
+    assert.equal((await reloadGame()).status, "scheduled");
+    assert.equal((await reloadGame()).ourScore, null);
+    assert.equal((await ownRow()).played, 0);
+    // El resultado manual actualiza la tabla, salvo que la escuela ya lleve más partidos a mano.
+    const result = (ourScore) => matchActions.saveResult(undefined, form({ matchId: game.id, ourScore, opponentScore: 0, studentIds: "" }));
+    assert.deepEqual(await result(3), { ok: true });
+    assert.equal((await ownRow()).goalsFor, 3);
+    await tx.update(schema.tournamentStandings).set({ played: 5, goalsFor: 9 }).where(eq(schema.tournamentStandings.tournamentId, cup.id));
+    await result(4);
+    assert.equal((await ownRow()).goalsFor, 9);
+
+    // Baja de alumnos: conserva pagos y deja de avisar; borrar exige baja y cero cargos.
+    const findStudent = (studentId) => tx.query.students.findFirst({ where: eq(schema.students.id, studentId) });
+    const { guardiansOfTeam } = await import("@/lib/notifications");
+    await studentActions.deleteStudent(form({ id: student.id }));
+    assert.equal((await findStudent(student.id)).status, "active");
+    for (const target of [student, teammate]) await studentActions.setStudentStatus(form({ id: target.id, status: "inactive" }));
+    assert.equal((await guardiansOfTeam(team.id)).length, 0);
+    await studentActions.deleteStudent(form({ id: student.id }));
+    assert.ok(await findStudent(student.id), "un alumno con cargos no se borra");
+    await studentActions.deleteStudent(form({ id: teammate.id }));
+    assert.equal(await findStudent(teammate.id), undefined);
+    await studentActions.setStudentStatus(form({ id: foreignStudent.id, status: "inactive" }));
+    assert.equal((await findStudent(foreignStudent.id)).status, "active");
+    await studentActions.setStudentStatus(form({ id: student.id, status: "active" }));
+    assert.equal((await findStudent(student.id)).status, "active");
+
+    // Inscripción de liga: solo la registra un pago de la misma cuenta e importe.
+    const { createRegistrationCheckout, recordRegistrationPayment } = await import("@/lib/league-billing");
+    await tx.update(schema.schools).set({ stripeAccountId: "acct_liga_mock", stripeChargesEnabled: true }).where(eq(schema.schools.id, school.id));
+    globalThis.securityCheckout = {
+      create: async () => ({ id: "cs_liga", url: "https://checkout.invalid/nuevo" }),
+      retrieve: async () => ({ id: "cs_liga", status: "open", url: "https://checkout.invalid/abierto" }),
+    };
+    assert.equal(await createRegistrationCheckout(registration.id, "https://app.invalid"), null);
+    await tx.update(schema.leagueCharges).set({ status: "pending" }).where(eq(schema.leagueCharges.id, registration.id));
+    assert.equal(await createRegistrationCheckout(registration.id, "https://app.invalid"), "https://checkout.invalid/nuevo");
+    assert.equal(await createRegistrationCheckout(registration.id, "https://app.invalid"), "https://checkout.invalid/abierto");
+    const leaguePayment = { id: "cs_liga", metadata: { leagueChargeId: registration.id }, payment_status: "paid", amount_total: 10000, currency: "mxn", payment_intent: "pi_liga" };
+    assert.equal(await recordRegistrationPayment(leaguePayment, "acct_local_mock"), false);
+    assert.equal(await recordRegistrationPayment({ ...leaguePayment, amount_total: 1 }, "acct_liga_mock"), false);
+    assert.equal(await recordRegistrationPayment(leaguePayment, "acct_liga_mock"), true);
+    assert.equal(await recordRegistrationPayment(leaguePayment, "acct_liga_mock"), false);
+
+    // Correos: texto sin HTML ajeno, lotes de 100 y reintento individual si el lote se rechaza.
+    const { renderEmail, sendEmails } = await import("@/lib/email");
+    assert.ok(!renderEmail('<a href="https://malo.invalid">x</a>', "<img>").match(/<a |<img/));
+    const realFetch = globalThis.fetch;
+    const mailEnv = [process.env.RESEND_API_KEY, process.env.EMAIL_FROM];
+    try {
+      process.env.RESEND_API_KEY = "re_local_mock";
+      process.env.EMAIL_FROM = "qa@example.invalid";
+      const sent = [];
+      globalThis.fetch = async (url, init) => {
+        const batch = String(url).endsWith("/batch");
+        const size = batch ? JSON.parse(init.body).length : 1;
+        sent.push([batch, size]);
+        return new Response("{}", { status: size === 2 ? 422 : 200 });
+      };
+      await sendEmails(Array.from({ length: 102 }, (_, i) => ({ to: `${i}@example.invalid`, subject: "s", html: "h" })));
+      assert.deepEqual(sent, [[true, 100], [true, 2], [false, 1], [false, 1]]);
+    } finally {
+      globalThis.fetch = realFetch;
+      for (const [index, name] of ["RESEND_API_KEY", "EMAIL_FROM"].entries()) {
+        if (mailEnv[index] === undefined) delete process.env[name];
+        else process.env[name] = mailEnv[index];
+      }
+    }
     throw rollback;
   });
 } catch (error) {
   if (error !== rollback) throw error;
-  console.log("Seguridad: permisos, cobros, avisos, recordatorios e invitaciones comprobados en Postgres local con rollback.");
+  console.log("Seguridad: permisos, cobros, avisos, partidos, bajas, recordatorios e invitaciones comprobados en Postgres local con rollback.");
 } finally {
   delete globalThis.securityDb;
   delete globalThis.securitySession;
   delete globalThis.securitySchool;
   delete globalThis.securityStripePayment;
   delete globalThis.securityInstitutionCheckout;
+  delete globalThis.securityCheckout;
   if (previousStripeKey === undefined) delete process.env.STRIPE_SECRET_KEY;
   else process.env.STRIPE_SECRET_KEY = previousStripeKey;
   await client.end();

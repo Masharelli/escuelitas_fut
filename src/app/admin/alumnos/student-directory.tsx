@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { ConfirmButton } from "@/components/confirm-button";
 import { StudentAvatar } from "@/components/student-avatar";
 import { Card } from "@/components/ui";
 import type { TrafficLight } from "@/lib/billing";
-import { deleteStudent } from "./actions";
+import { deleteStudent, setStudentStatus } from "./actions";
 
 type DirectoryStudent = {
   id: string;
@@ -19,7 +20,12 @@ type DirectoryStudent = {
   team?: string;
   payment?: { tone: TrafficLight; label: string };
   scholarships: string[];
+  active: boolean;
+  /** Dado de baja y sin cargos: se puede eliminar sin perder pagos. */
+  canErase: boolean;
 };
+
+const quietButton = "inline-flex min-h-11 cursor-pointer items-center rounded-lg px-3 text-sm font-semibold text-ink-soft";
 
 const paymentStyles: Record<TrafficLight, { badge: string; dot: string }> = {
   green: { badge: "bg-primary-container text-on-primary-container", dot: "bg-pitch" },
@@ -27,7 +33,7 @@ const paymentStyles: Record<TrafficLight, { badge: string; dot: string }> = {
   red: { badge: "bg-red-100 text-red-800", dot: "bg-red-600" },
 };
 
-export function StudentDirectory({ students, canDelete }: { students: DirectoryStudent[]; canDelete: boolean }) {
+export function StudentDirectory({ students, canManage }: { students: DirectoryStudent[]; canManage: boolean }) {
   const [selectedId, setSelectedId] = useState<string>();
   const selectedStudent = students.find(({ id }) => id === selectedId) ?? students[0];
   if (!selectedStudent) return null;
@@ -62,7 +68,7 @@ export function StudentDirectory({ students, canDelete }: { students: DirectoryS
                 </button>
                 {selected && (
                   <div className="border-t border-outline-variant @min-[43rem]:hidden">
-                    <QuickProfile student={selectedStudent} canDelete={canDelete} />
+                    <QuickProfile student={selectedStudent} canManage={canManage} />
                   </div>
                 )}
               </li>
@@ -70,14 +76,14 @@ export function StudentDirectory({ students, canDelete }: { students: DirectoryS
           })}
         </ul>
         <div className="hidden min-w-0 border-l border-outline-variant @min-[43rem]:block">
-          <QuickProfile student={selectedStudent} canDelete={canDelete} />
+          <QuickProfile student={selectedStudent} canManage={canManage} />
         </div>
       </div>
     </Card>
   );
 }
 
-function QuickProfile({ student, canDelete }: { student: DirectoryStudent; canDelete: boolean }) {
+function QuickProfile({ student, canManage }: { student: DirectoryStudent; canManage: boolean }) {
   const name = `${student.firstName} ${student.lastName}`;
   const assignment = [student.team, student.category].filter(Boolean).join(" · ") || "Sin asignar";
   const profilePath = `/admin/alumnos/${student.id}`;
@@ -136,20 +142,36 @@ function QuickProfile({ student, canDelete }: { student: DirectoryStudent; canDe
         <Link href={profilePath} className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-pitch underline-offset-4 hover:underline">
           Ver ficha completa <Chevron />
         </Link>
-        {canDelete && (
-          <form action={deleteStudent}>
-            <input type="hidden" name="id" value={student.id} />
-            <button
-              type="submit"
-              data-plain
-              aria-label={`Eliminar a ${name}`}
-              className="flex size-11 cursor-pointer items-center justify-center rounded-lg text-ink-soft hover:bg-red-50 hover:text-red-700"
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path d="M4 7h16M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M6 7l1 14h10l1-14M10 11v6m4-6v6" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
-          </form>
+        {canManage && (
+          <div className="flex flex-wrap items-center gap-1">
+            <form action={setStudentStatus}>
+              <input type="hidden" name="id" value={student.id} />
+              <input type="hidden" name="status" value={student.active ? "inactive" : "active"} />
+              {student.active ? (
+                <ConfirmButton
+                  data-plain
+                  message={`¿Dar de baja a ${name}? Saldrá de su equipo y no se le generarán más cuotas. Se conservan su historial y sus cuotas pendientes.`}
+                  className={`${quietButton} hover:bg-red-50 hover:text-red-700`}
+                >
+                  Dar de baja
+                </ConfirmButton>
+              ) : (
+                <button type="submit" data-plain className={`${quietButton} text-pitch hover:bg-primary-container`}>Reactivar</button>
+              )}
+            </form>
+            {student.canErase && (
+              <form action={deleteStudent}>
+                <input type="hidden" name="id" value={student.id} />
+                <ConfirmButton
+                  data-plain
+                  message={`¿Eliminar definitivamente a ${name}? Se borran su ficha, asistencias y estadísticas. No se puede deshacer.`}
+                  className={`${quietButton} hover:bg-red-50 hover:text-red-700`}
+                >
+                  Eliminar
+                </ConfirmButton>
+              </form>
+            )}
+          </div>
         )}
       </footer>
     </section>

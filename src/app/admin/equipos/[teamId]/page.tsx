@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 
 import {
   teams as teamsTable,
@@ -41,7 +41,7 @@ export default async function EquipoDetallePage({
   if (!team) notFound();
 
   const students = await tdb.students.findMany({
-    where: eq(studentsTable.teamId, teamId),
+    where: and(eq(studentsTable.teamId, teamId), eq(studentsTable.status, "active")),
     with: { category: true, team: true },
     orderBy: [asc(studentsTable.lastName), asc(studentsTable.firstName)],
   });
@@ -199,7 +199,7 @@ export default async function EquipoDetallePage({
           action={<PrimaryLink href={nuevoHref}><AddButtonLabel>Agregar alumno</AddButtonLabel></PrimaryLink>}
         />
       ) : (
-        <StudentList canDelete={membership.role === "owner"} students={students} showBadges={false} />
+        <StudentList canDeactivate={membership.role === "owner"} students={students} showBadges={false} />
       )}
     </div>
   );

@@ -4,11 +4,16 @@ import { recordActivity } from "@/lib/activity";
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
 
+import { matches } from "@/db/schema";
 import { requireInstitutionRole, STAFF_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 import { assertTeamAccess } from "@/lib/coach";
+import { addDays, schoolNow } from "@/lib/calendar";
+import { formatKickoff, toDatetimeLocal } from "@/lib/competition";
+import { syncOwnStanding } from "@/lib/match-events";
 import { guardiansOfTeam, notifyUsers } from "@/lib/notifications";
 import { getTeamGuardianUsers } from "@/lib/guardians";
 
@@ -92,6 +97,82 @@ async function scheduleMatch(formData: FormData, modal: boolean): Promise<FormSt
   });
 }
 
+const editSchema = createSchema.omit({ teamId: true, tournamentId: true });
+
+type NoticeMatch = {
+  schoolId: string;
+  teamId: string;
+  opponentName: string;
+  isHome: boolean;
+};
+
+/** Avisa a los tutores del equipo un cambio en el partido. */
+async function notifyMatchChange(match: NoticeMatch, teamName: string, heading: string, body: string) {
+  await notifyUsers(await guardiansOfTeam(match.teamId), {
+    schoolId: match.schoolId,
+    type: "match_upcoming",
+    title: `${heading}: ${teamName} ${match.isHome ? "vs" : "@"} ${match.opponentName}`,
+    body,
+    link: "/padres/agenda?tipo=partidos",
+  });
+}
+
+/** Cambia los datos de un partido sin perder su convocatoria ni las respuestas. */
+export async function updateMatch(
+  _prev: FormState,
+  formData: FormData
+): Promise<FormState> {
+  const { membership, session } = await requireInstitutionRole(STAFF_ROLES);
+  return recordActivity(membership, session.user.name, "Modificar partido", formData, async () => {
+    const parsed = editSchema.safeParse(Object.fromEntries(formData));
+    if (!parsed.success) {
+      return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
+    }
+    const kickoffAt = new Date(parsed.data.kickoff);
+    if (Number.isNaN(kickoffAt.getTime())) return { error: "Fecha y hora inválidas" };
+
+    const tdb = tenantDb(membership.schoolId);
+    const match = await tdb.matches.findFirst({
+      where: eq(matches.id, String(formData.get("matchId") ?? "")),
+      with: { team: true },
+    });
+    if (!match) return { error: "Partido no encontrado" };
+    await assertTeamAccess(membership, match.teamId);
+
+    const moved = toDatetimeLocal(kickoffAt) !== toDatetimeLocal(match.kickoffAt);
+    const location = parsed.data.location?.trim() || null;
+    // Dar nueva fecha a un partido pospuesto lo vuelve a programar.
+    const status = moved && match.status === "postponed" ? "scheduled" : match.status;
+    const details = {
+      opponentName: parsed.data.opponentName.trim(),
+      isHome: parsed.data.isHome !== "away",
+      location,
+      status,
+    };
+    await tdb.matches.updateById(match.id, {
+      ...details,
+      ...(moved ? { kickoffAt } : {}),
+      mapUrl: parsed.data.mapUrl?.trim() || null,
+      requiredUniform: parsed.data.requiredUniform?.trim() || null,
+    });
+
+    if (status === "scheduled" && kickoffAt > schoolNow() && (moved || location !== match.location)) {
+      await notifyMatchChange(
+        { ...match, ...details },
+        match.team.name,
+        moved ? "Nueva fecha" : "Cambio de lugar",
+        `${formatKickoff(kickoffAt)}${location ? ` · ${location}` : ""}. Revisa tu respuesta a la convocatoria.`
+      );
+    }
+
+    revalidatePath(`/admin/partidos/${match.id}`);
+    revalidatePath(`/coach/partidos/${match.id}`);
+    revalidatePath("/admin/partidos");
+    revalidatePath("/admin/calendario");
+    return { ok: true };
+  });
+}
+
 /**
  * Guarda el marcador de un partido y las estadísticas por jugador. Marca el
  * partido como jugado. Las stats vienen como campos goals_<id> / assists_<id>;
@@ -153,8 +234,10 @@ export async function saveResult(
     status: "played",
   });
 
-  // Avisa a los tutores del equipo que ya hay resultado.
   const team = await tdb.teams.findById(match.teamId);
+  if (team) await syncOwnStanding({ ...match, team }, { keepLonger: true });
+
+  // Avisa a los tutores del equipo que ya hay resultado.
   const recipients = await guardiansOfTeam(match.teamId);
   if (team && recipients.length > 0) {
     const outcome =
@@ -190,13 +273,26 @@ export async function setMatchStatus(formData: FormData) {
   const allowed = ["scheduled", "canceled", "postponed"] as const;
   if (matchId && (allowed as readonly string[]).includes(status)) {
     const tdb = tenantDb(membership.schoolId);
-    const match = await tdb.matches.findById(matchId);
+    const match = await tdb.matches.findFirst({ where: eq(matches.id, matchId), with: { team: true } });
     if (!match) return;
     await assertTeamAccess(membership, match.teamId);
+    if (match.status === status) return;
     await tdb.matches.updateById(matchId, {
       status: status as (typeof allowed)[number],
     });
+    if (match.status === "played") {
+      await syncOwnStanding(match);
+    } else if (match.kickoffAt > addDays(schoolNow(), -1)) {
+      const when = formatKickoff(match.kickoffAt);
+      const [heading, body] = status === "canceled"
+        ? ["Partido cancelado", `Ya no se jugará el partido del ${when}.`]
+        : status === "postponed"
+          ? ["Partido pospuesto", `No se jugará el ${when}. Te avisaremos la nueva fecha.`]
+          : ["Partido confirmado", `Se jugará el ${when}.`];
+      await notifyMatchChange(match, match.team.name, heading, body);
+    }
     revalidatePath(`/admin/partidos/${matchId}`);
+    revalidatePath(`/coach/partidos/${matchId}`);
     revalidatePath("/admin/partidos");
   }
   });
@@ -209,11 +305,17 @@ export async function deleteMatch(formData: FormData) {
   if (!matchId) redirect("/admin/partidos");
 
   const tdb = tenantDb(membership.schoolId);
-  const match = await tdb.matches.findById(matchId);
+  const match = await tdb.matches.findFirst({ where: eq(matches.id, matchId), with: { team: true } });
   if (!match) redirect("/admin/partidos");
   await assertTeamAccess(membership, match.teamId);
 
   await tdb.matches.deleteById(matchId);
+  if (match.status === "played") {
+    await syncOwnStanding(match);
+  } else if (match.status === "scheduled" && match.kickoffAt > schoolNow()) {
+    await notifyMatchChange(match, match.team.name, "Partido cancelado",
+      `Ya no se jugará el partido del ${formatKickoff(match.kickoffAt)}.`);
+  }
 
   revalidatePath("/admin/partidos");
   revalidatePath(`/coach/equipos/${match.teamId}`);

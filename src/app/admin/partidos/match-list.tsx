@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 import { PortalIcon } from "@/components/portal/portal-icon";
-import { dayHeading, toDayKey } from "@/lib/calendar";
+import { dayHeading, toDayKey, schoolNow } from "@/lib/calendar";
 import { MATCH_STATUS_LABELS, resultOf, scoreLabel, type MatchStatus } from "@/lib/competition";
 
 type Match = {
@@ -34,7 +34,7 @@ export function MatchList({ matches }: { matches: Match[] }) {
     else byDate.set(key, { date: match.kickoffAt, matches: [match] });
   }
 
-  const currentYear = new Date().getFullYear();
+  const currentYear = schoolNow().getFullYear();
   return (
     <div className="space-y-5">
       {[...byDate].map(([key, group]) => (

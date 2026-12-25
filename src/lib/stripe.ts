@@ -2,7 +2,7 @@ import Stripe from "stripe";
 import { and, eq, gt, isNull, lte, or } from "drizzle-orm";
 
 import { db } from "@/db";
-import { schools, charges, guardianships, autopay } from "@/db/schema";
+import { schools, charges, guardianships, autopay, students } from "@/db/schema";
 import { notifyChargePaidById, recordStripeChargePayment } from "@/lib/billing";
 import { billingDate, hasReachedBillingDay } from "@/lib/billing-rules";
 
@@ -185,6 +185,7 @@ export async function chargeAutopayForPeriod(
     })
     .from(charges)
     .innerJoin(autopay, eq(autopay.studentId, charges.studentId))
+    .innerJoin(students, and(eq(students.id, charges.studentId), eq(students.status, "active")))
     .where(
       and(
         eq(charges.schoolId, schoolId),

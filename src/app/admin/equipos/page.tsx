@@ -1,10 +1,11 @@
 ﻿import Link from "next/link";
-import { asc, count, isNotNull } from "drizzle-orm";
+import { and, asc, count, eq, isNotNull } from "drizzle-orm";
 
 import { db } from "@/db";
 import { categories as categoriesTable, teams as teamsTable, students as studentsTable } from "@/db/schema";
 import { requireInstitutionRole, ADMIN_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
+import { ConfirmButton } from "@/components/confirm-button";
 import { PortalIcon } from "@/components/portal/portal-icon";
 import { Card, EmptyState, PageHeader } from "@/components/ui";
 import { TeamCreationActions } from "./forms";
@@ -23,7 +24,7 @@ export default async function EquiposPage({ searchParams }: {
     tdb.teams.findMany({ orderBy: [asc(teamsTable.name)] }),
     db.select({ teamId: studentsTable.teamId, value: count() })
       .from(studentsTable)
-      .where(tdb.students.scope(isNotNull(studentsTable.teamId)))
+      .where(tdb.students.scope(and(isNotNull(studentsTable.teamId), eq(studentsTable.status, "active"))))
       .groupBy(studentsTable.teamId),
   ]);
 
@@ -85,7 +86,7 @@ export default async function EquiposPage({ searchParams }: {
               {selectedCategory?.birthYear && <p className="mt-1 text-sm text-ink-soft">Año {selectedCategory.birthYear}</p>}
             </div>
             {selectedCategory && (
-              <DeleteButton action={deleteCategory} id={selectedCategory.id} label={`Eliminar categoría ${selectedCategory.name}`} />
+              <DeleteButton action={deleteCategory} id={selectedCategory.id} label={`Eliminar categoría ${selectedCategory.name}`} message={`¿Eliminar la categoría ${selectedCategory.name}?`} />
             )}
           </header>
           {rows.length ? (
@@ -141,7 +142,7 @@ function TeamTable({ teams }: {
                     <span aria-hidden="true" className="text-xl sm:hidden">›</span>
                     <span className="hidden sm:inline">Ver equipo</span>
                   </Link>
-                  <DeleteButton action={deleteTeam} id={team.id} label={`Eliminar ${team.name}`} />
+                  <DeleteButton action={deleteTeam} id={team.id} label={`Eliminar ${team.name}`} message={`¿Eliminar ${team.name}? Se borran sus partidos, entrenamientos y asistencias. Los alumnos quedan sin equipo.`} />
                 </div>
               </td>
             </tr>
@@ -152,16 +153,17 @@ function TeamTable({ teams }: {
   );
 }
 
-function DeleteButton({ action, id, label }: {
+function DeleteButton({ action, id, label, message }: {
   action: (formData: FormData) => void;
   id: string;
   label: string;
+  message: string;
 }) {
   return (
     <form action={action}>
       <input type="hidden" name="id" value={id} />
-      <button
-        type="submit"
+      <ConfirmButton
+        message={message}
         data-plain
         aria-label={label}
         title={label}
@@ -176,7 +178,7 @@ function DeleteButton({ action, id, label }: {
             strokeLinejoin="round"
           />
         </svg>
-      </button>
+      </ConfirmButton>
     </form>
   );
 }

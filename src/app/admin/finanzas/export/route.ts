@@ -3,6 +3,7 @@ import { desc } from "drizzle-orm";
 import { requireRole, OWNER_ROLES } from "@/lib/tenant";
 import { hasInstitutionAccess } from "@/lib/plan";
 import { tenantDb } from "@/lib/tenant-db";
+import { billingDate } from "@/lib/billing-rules";
 import { charges as chargesTable } from "@/db/schema";
 import {
   KIND_LABELS,
@@ -20,7 +21,7 @@ function cell(value: string | number): string {
 }
 
 function isoDate(d: Date | null): string {
-  return d ? d.toISOString().slice(0, 10) : "";
+  return d ? billingDate(d) : "";
 }
 
 export async function GET(req: Request) {

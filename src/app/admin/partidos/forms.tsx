@@ -3,7 +3,7 @@
 import { useActionState, useCallback, useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
-import { createMatch, createMatchInAgenda, type FormState } from "./actions";
+import { createMatch, createMatchInAgenda, updateMatch, type FormState } from "./actions";
 import { TextField, SelectField } from "@/components/form/fields";
 import { PortalIcon } from "@/components/portal/portal-icon";
 import { SubmitButton } from "@/components/submit-button";
@@ -69,6 +69,81 @@ export function ScheduleMatchDialog({ teams, tournaments }: { teams: Option[]; t
   );
 }
 
+type MatchDetails = {
+  id: string;
+  opponentName: string;
+  /** Valor para el campo datetime-local. */
+  kickoff: string;
+  isHome: boolean;
+  location: string | null;
+  mapUrl: string | null;
+  requiredUniform: string | null;
+};
+
+function MatchFields({ match }: { match?: MatchDetails }) {
+  return (
+    <>
+      <TextField label="Rival" name="opponentName" placeholder="Ej. Deportivo Tonalá" defaultValue={match?.opponentName} />
+      <label className="block">
+        <span className="mb-1.5 block text-sm font-medium text-ink">Fecha y hora</span>
+        <input type="datetime-local" name="kickoff" className={inputClass} defaultValue={match?.kickoff} required />
+      </label>
+      <SelectField
+        label="Sede"
+        name="isHome"
+        options={[
+          { value: "home", label: "Local (en casa)" },
+          { value: "away", label: "Visitante" },
+        ]}
+        defaultValue={match?.isHome === false ? "away" : "home"}
+        required
+      />
+      <TextField
+        label="Cancha / lugar (opcional)"
+        name="location"
+        defaultValue={match?.location ?? undefined}
+        placeholder="Ej. Unidad Deportiva Tonalá"
+        required={false}
+      />
+      <TextField
+        label="Enlace de ubicación (opcional)"
+        name="mapUrl"
+        defaultValue={match?.mapUrl ?? undefined}
+        placeholder="Pega un enlace de Google Maps"
+        required={false}
+      />
+      <TextField
+        label="Uniforme requerido (opcional)"
+        name="requiredUniform"
+        defaultValue={match?.requiredUniform ?? undefined}
+        placeholder="Ej. Jersey blanco, short azul"
+        required={false}
+      />
+    </>
+  );
+}
+
+export function EditMatchForm({ match }: { match: MatchDetails }) {
+  const [state, action] = useActionState<FormState, FormData>(updateMatch, undefined);
+  return (
+    <details>
+      <summary className="cursor-pointer text-sm font-semibold text-pitch">Editar fecha, lugar y datos</summary>
+      <form key={JSON.stringify(match)} action={action} className="mt-4 space-y-3">
+        <input type="hidden" name="matchId" value={match.id} />
+        <MatchFields match={match} />
+        <p className="text-xs text-ink-soft">
+          Si cambias la fecha o el lugar de un partido próximo, avisaremos a las familias. Las respuestas a la convocatoria se conservan.
+        </p>
+        <SubmitButton>Guardar cambios</SubmitButton>
+      </form>
+      <div className="mt-3">
+        <ErrorMsg state={state} />
+        {state?.ok && <p role="status" className="text-sm font-medium text-pitch">Cambios guardados.</p>}
+      </div>
+    </details>
+  );
+}
+
 export function CreateMatchForm({
   teams,
   tournaments,
@@ -95,39 +170,7 @@ export function CreateMatchForm({
         placeholder={teams.length ? "Elige el equipo" : "Crea un equipo primero"}
         required
       />
-      <TextField label="Rival" name="opponentName" placeholder="Ej. Deportivo Tonalá" />
-      <label className="block">
-        <span className="mb-1.5 block text-sm font-medium text-ink">Fecha y hora</span>
-        <input type="datetime-local" name="kickoff" className={inputClass} required />
-      </label>
-      <SelectField
-        label="Sede"
-        name="isHome"
-        options={[
-          { value: "home", label: "Local (en casa)" },
-          { value: "away", label: "Visitante" },
-        ]}
-        defaultValue="home"
-        required
-      />
-      <TextField
-        label="Cancha / lugar (opcional)"
-        name="location"
-        placeholder="Ej. Unidad Deportiva Tonalá"
-        required={false}
-      />
-      <TextField
-        label="Enlace de ubicación (opcional)"
-        name="mapUrl"
-        placeholder="Pega un enlace de Google Maps"
-        required={false}
-      />
-      <TextField
-        label="Uniforme requerido (opcional)"
-        name="requiredUniform"
-        placeholder="Ej. Jersey blanco, short azul"
-        required={false}
-      />
+      <MatchFields />
       {tournaments.length > 0 && (
         <SelectField
           label="Torneo (opcional)"

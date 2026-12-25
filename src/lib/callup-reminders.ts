@@ -1,12 +1,13 @@
 import { and, eq, gt, lte, sql } from "drizzle-orm";
 
 import { db } from "@/db";
+import { schoolNow } from "@/lib/calendar";
 import { callups, guardianships, matches, notifications, students } from "@/db/schema";
 
 // La tarea diaria de Vercel puede comenzar en cualquier momento de su hora.
 const REMINDER_WINDOW_MS = 36 * 60 * 60 * 1000;
 
-export async function sendPendingCallupReminders(now = new Date()): Promise<number> {
+export async function sendPendingCallupReminders(now = schoolNow()): Promise<number> {
   const deadline = new Date(now.getTime() + REMINDER_WINDOW_MS);
   const pending = db.selectDistinct({
     // La clave primaria evita avisos dobles por hermanos, reintentos o ejecuciones simultáneas.

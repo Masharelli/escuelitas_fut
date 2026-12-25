@@ -5,6 +5,7 @@ import { asc, eq } from "drizzle-orm";
 import { requireInstitutionRole, ADMIN_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 import { rosterPlayers as rosterTable, leagueTeams } from "@/db/schema";
+import { ConfirmButton } from "@/components/confirm-button";
 import { PageHeader, Card } from "@/components/ui";
 import { AddPlayerForm } from "../forms";
 import { deleteLeagueTeam, removeRosterPlayer } from "../actions";
@@ -56,12 +57,12 @@ export default async function LigaTeamPage({
         action={membership.role === "owner" &&
           <form action={deleteLeagueTeam}>
             <input type="hidden" name="id" value={team.id} />
-            <button
-              type="submit"
+            <ConfirmButton
+              message="¿Eliminar este equipo? Se borran sus jugadores, partidos e inscripciones."
               className="rounded-full border border-ink/15 px-3.5 py-2 text-sm font-medium text-ink-soft transition hover:border-red-200 hover:bg-red-50 hover:text-red-600"
             >
               Eliminar equipo
-            </button>
+            </ConfirmButton>
           </form>
         }
       />

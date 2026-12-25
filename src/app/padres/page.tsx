@@ -3,6 +3,7 @@ import Link from "next/link";
 import { formatDueDate, formatMoney, getMyChildrenCharges, isOverdue } from "@/lib/billing";
 import { formatKickoff } from "@/lib/competition";
 import { getFamilyPortal } from "@/lib/guardians";
+import { schoolNow } from "@/lib/calendar";
 import { EmptyState, PrimaryLink } from "@/components/ui";
 import { PortalIcon, type NavIcon } from "@/components/portal/portal-icon";
 import { ChildrenGrid } from "./children-grid";
@@ -17,7 +18,7 @@ const quietLink = "inline-flex min-h-10 items-center rounded-lg text-sm font-sem
 export default async function PadresHomePage() {
   const { session, children, school } = await getFamilyPortal();
   const firstName = session.user.name?.trim().split(/\s+/)[0];
-  const now = new Date();
+  const now = schoolNow();
   const [pending, { callup, events }] = await Promise.all([
     getMyChildrenCharges(session.user.id, { nextPending: true, schoolId: school?.id }),
     getFamilyHomeAgenda(children, now),

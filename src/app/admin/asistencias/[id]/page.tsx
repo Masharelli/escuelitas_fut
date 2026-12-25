@@ -8,10 +8,12 @@ import {
   students as studentsTable,
   trainingSessions as sessionsTable,
 } from "@/db/schema";
-import { formatKickoff } from "@/lib/competition";
+import { formatKickoff, toDatetimeLocal } from "@/lib/competition";
 import { SESSION_KIND_LABELS, type SessionKind } from "@/lib/attendance";
+import { ConfirmButton } from "@/components/confirm-button";
 import { PageHeader, Card } from "@/components/ui";
 import { AttendanceForm } from "./attendance-form";
+import { EditSessionForm } from "../forms";
 import { deleteSession } from "../actions";
 
 export default async function SessionDetailPage({
@@ -69,6 +71,18 @@ export default async function SessionDetailPage({
         }`}
       />
 
+      <Card className="mb-4">
+        <EditSessionForm
+          session={{
+            id: session.id,
+            kind: session.kind,
+            title: session.title,
+            startsAt: toDatetimeLocal(session.startsAt),
+            location: session.location,
+          }}
+        />
+      </Card>
+
       <Card>
         {players.length === 0 ? (
           <p className="text-center text-sm text-ink-soft">
@@ -83,12 +97,12 @@ export default async function SessionDetailPage({
       <div className="mt-4 flex items-center">
         <form action={deleteSession} className="ml-auto">
           <input type="hidden" name="sessionId" value={session.id} />
-          <button
-            type="submit"
+          <ConfirmButton
+            message="¿Eliminar esta sesión? También se borra su lista de asistencia."
             className="rounded-full px-3 py-1.5 text-xs font-medium text-ink-soft transition hover:bg-red-50 hover:text-red-600"
           >
             Eliminar sesión
-          </button>
+          </ConfirmButton>
         </form>
       </div>
     </div>

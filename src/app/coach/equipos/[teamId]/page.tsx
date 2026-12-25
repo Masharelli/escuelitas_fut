@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 
 import {
   teams as teamsTable,
@@ -46,7 +46,7 @@ export default async function CoachTeamPage({
 
   const [students, sessions, matches, tournaments] = await Promise.all([
     tdb.students.findMany({
-      where: eq(studentsTable.teamId, teamId),
+      where: and(eq(studentsTable.teamId, teamId), eq(studentsTable.status, "active")),
       with: { category: true, team: true },
       orderBy: [asc(studentsTable.lastName), asc(studentsTable.firstName)],
     }),

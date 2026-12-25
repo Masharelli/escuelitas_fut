@@ -5,6 +5,7 @@ import { desc } from "drizzle-orm";
 import { requireInstitutionRole, ADMIN_ROLES } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
 import { seasons as seasonsTable } from "@/db/schema";
+import { ConfirmButton } from "@/components/confirm-button";
 import { PageHeader, Card, EmptyState } from "@/components/ui";
 import { CreateSeasonForm } from "./forms";
 import { deleteSeason } from "./actions";
@@ -80,8 +81,8 @@ export default async function LigaTemporadasPage() {
                 </Link>
                 <form action={deleteSeason} className="shrink-0">
                   <input type="hidden" name="id" value={s.id} />
-                  <button
-                    type="submit"
+                  <ConfirmButton
+                    message="¿Eliminar esta temporada? Se borran su calendario, resultados y pagos de inscripción."
                     aria-label="Eliminar temporada"
                     title="Eliminar temporada"
                     className="inline-flex h-8 w-8 items-center justify-center rounded-full text-ink-soft transition hover:bg-red-50 hover:text-red-600"
@@ -89,7 +90,7 @@ export default async function LigaTemporadasPage() {
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                       <path d="M4 7h16M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M6 7l1 13h10l1-13" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
                     </svg>
-                  </button>
+                  </ConfirmButton>
                 </form>
               </div>
             ))

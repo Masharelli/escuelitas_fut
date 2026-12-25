@@ -6,6 +6,23 @@
 
 const MS_DAY = 24 * 60 * 60 * 1000;
 
+const schoolClock = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "America/Mexico_City",
+  dateStyle: "short",
+  timeStyle: "medium",
+});
+
+/**
+ * "Ahora" para comparar con partidos y sesiones. Sus horas se guardan tal como
+ * se escriben en el formulario, leídas en la zona del servidor (UTC en Vercel),
+ * así que el reloj de Ciudad de México se expresa de la misma forma.
+ * No la uses con instantes reales (paidAt, createdAt): para esos, `billingDate`.
+ */
+// ponytail: una sola zona para todas las escuelas; agregar zona por escuela si operan fuera del centro.
+export function schoolNow(now = new Date()): Date {
+  return new Date(schoolClock.format(now).replace(" ", "T"));
+}
+
 /** Lunes 00:00 (hora local) de la semana que contiene a `d`. */
 export function startOfWeek(d: Date): Date {
   const day = d.getDay(); // 0=domingo … 6=sábado

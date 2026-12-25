@@ -1,4 +1,5 @@
 import type { expenseCategory } from "@/db/schema";
+import { billingDate } from "@/lib/billing-rules";
 
 export type ExpenseCategory = (typeof expenseCategory.enumValues)[number];
 
@@ -19,9 +20,9 @@ export const EXPENSE_CATEGORY_OPTIONS: {
   (value) => ({ value, label: EXPENSE_CATEGORY_LABELS[value] })
 );
 
-/** Mes "YYYY-MM" de una fecha. */
+/** Mes "YYYY-MM" de un instante, en hora de la escuela. */
 export function monthOf(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  return billingDate(d).slice(0, 7);
 }
 
 type PaidCharge = {
