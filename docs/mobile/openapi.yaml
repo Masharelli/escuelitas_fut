@@ -1,9 +1,9 @@
 openapi: 3.0.3
 info:
   title: Escuelitas Fut · API móvil v1
-  version: 0.1.0
+  version: 0.2.0
   description: >
-    Contrato de M1 y M2 (Hito A) implementado bajo /api/mobile/v1.
+    Contrato de M1 a M3 implementado bajo /api/mobile/v1.
     Toda respuesta privada usa Cache-Control private, no-store.
     Los identificadores y ejemplos son ficticios.
 servers:
@@ -185,7 +185,233 @@ paths:
         '404': {$ref: '#/components/responses/Missing'}
         '422': {$ref: '#/components/responses/Invalid'}
         default: {$ref: '#/components/responses/Failure'}
+  /auth/register:
+    post:
+      operationId: register
+      summary: Crear cuenta con contraseña e iniciar sesión
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, email, password]
+              properties:
+                name: {type: string, minLength: 2, maxLength: 120}
+                email: {type: string, format: email}
+                password: {type: string, minLength: 8, writeOnly: true}
+      responses:
+        '201': {$ref: '#/components/responses/Session'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '429': {$ref: '#/components/responses/RateLimit'}
+        default: {$ref: '#/components/responses/Failure'}
+  /auth/password/forgot:
+    post:
+      operationId: requestPasswordReset
+      summary: Enviar el enlace de restablecimiento, que abre la web y vence en 15 minutos
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email]
+              properties:
+                email: {type: string, format: email}
+      responses:
+        '204': {description: Misma respuesta exista o no la cuenta}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '429': {$ref: '#/components/responses/RateLimit'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Failure'}
+  /family/invitations/preview:
+    post:
+      operationId: previewInvitation
+      summary: Mostrar a quién vincula una invitación vigente
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token]
+              properties:
+                token: {type: string, minLength: 1, maxLength: 200, writeOnly: true}
+      responses:
+        '200':
+          description: Invitación vigente.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/InvitationPreview'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '429': {$ref: '#/components/responses/RateLimit'}
+        default: {$ref: '#/components/responses/Failure'}
+  /family/invitations/accept:
+    post:
+      operationId: acceptInvitation
+      summary: Vincular al alumno. Repetir con la misma cuenta es idempotente
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token]
+              properties:
+                token: {type: string, minLength: 1, maxLength: 200, writeOnly: true}
+      responses:
+        '200':
+          description: Vínculo creado o ya existente.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/InvitationAccepted'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '429': {$ref: '#/components/responses/RateLimit'}
+        default: {$ref: '#/components/responses/Failure'}
+  /family/home:
+    get:
+      operationId: getFamilyHome
+      summary: Pendientes, próximos eventos e hijos
+      parameters:
+        - {$ref: '#/components/parameters/SchoolScope'}
+      responses:
+        '200':
+          description: Datos limitados a los hijos vinculados.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FamilyHome'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
+  /family/children/{studentId}:
+    get:
+      operationId: getFamilyChild
+      summary: Ficha, becas y estadísticas de un hijo vinculado
+      parameters:
+        - {$ref: '#/components/parameters/StudentId'}
+      responses:
+        '200':
+          description: Datos limitados a los hijos vinculados.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ChildDetail'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/Missing'}
+        default: {$ref: '#/components/responses/Failure'}
+  /family/charges:
+    get:
+      operationId: getFamilyCharges
+      summary: Cargos pendientes, historial y contacto de la escuela
+      parameters:
+        - {$ref: '#/components/parameters/SchoolScope'}
+      responses:
+        '200':
+          description: Datos limitados a los hijos vinculados.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FamilyCharges'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
+  /family/standings:
+    get:
+      operationId: getFamilyStandings
+      summary: Tablas de los torneos de los equipos de los hijos
+      parameters:
+        - {$ref: '#/components/parameters/SchoolScope'}
+      responses:
+        '200':
+          description: Datos limitados a los hijos vinculados.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Standings'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
+  /notifications:
+    get:
+      operationId: getNotifications
+      summary: Hasta 40 avisos recientes y total sin leer
+      parameters:
+        - {$ref: '#/components/parameters/SchoolScope'}
+      responses:
+        '200':
+          description: Datos limitados a los hijos vinculados.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Notifications'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
+  /notifications/read:
+    post:
+      operationId: markNotificationsRead
+      summary: Marcar como leídos los avisos de una escuela o de todas
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [schoolId]
+              properties:
+                schoolId: {type: string, minLength: 1}
+      responses:
+        '204': {description: Avisos marcados}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
+  /images/{filename}:
+    get:
+      operationId: getImageUrl
+      summary: URL firmada de 60 segundos. No enviar el Bearer a esa URL
+      parameters:
+        - {$ref: '#/components/parameters/Filename'}
+      responses:
+        '200':
+          description: Datos limitados a los hijos vinculados.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SignedImage'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Failure'}
 components:
+  parameters:
+    SchoolScope:
+      name: schoolId
+      in: query
+      required: true
+      description: Id de una escuela familiar autorizada o all.
+      schema: {type: string, minLength: 1}
+    StudentId:
+      name: studentId
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/Id'}
+    Filename:
+      name: filename
+      in: path
+      required: true
+      schema: {type: string}
   securitySchemes:
     mobileBearer:
       type: http
@@ -235,6 +461,16 @@ components:
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
+    Conflict:
+      description: El recurso ya existe.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Unavailable:
+      description: Servicio externo sin configurar o fuera de línea.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
     RateLimit:
       description: Demasiados intentos.
       headers:
@@ -269,7 +505,7 @@ components:
           enum: [pending, active, trial, inactive, existing]
     Event:
       type: object
-      required: [id, kind, schoolId, teamName, title, startsAtLocal, timeZone, location, children]
+      required: [id, kind, schoolId, teamName, title, startsAtLocal, timeZone, location, mapUrl, requiredUniform, status, score, children]
       properties:
         id: {$ref: '#/components/schemas/Id'}
         kind: {type: string, enum: [match, training, event]}
@@ -281,6 +517,16 @@ components:
           pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$'
         timeZone: {type: string, example: America/Mexico_City}
         location: {type: string, nullable: true}
+        mapUrl: {type: string, nullable: true}
+        requiredUniform: {type: string, nullable: true}
+        status: {type: string, enum: [scheduled, played, canceled, postponed]}
+        score:
+          type: object
+          nullable: true
+          required: [ours, opponent]
+          properties:
+            ours: {type: integer}
+            opponent: {type: integer}
         children:
           type: array
           minItems: 1
@@ -293,6 +539,191 @@ components:
               displayName: {type: string}
               callupId: {type: string, nullable: true}
               rsvp: {type: string, nullable: true, enum: [pending, 'yes', 'no', null]}
+    InvitationPreview:
+      type: object
+      required: [childName, schoolName, categoryName, teamName]
+      properties:
+        childName: {type: string}
+        schoolName: {type: string}
+        categoryName: {type: string, nullable: true}
+        teamName: {type: string, nullable: true}
+    InvitationAccepted:
+      type: object
+      required: [studentId, schoolId]
+      properties:
+        studentId: {$ref: '#/components/schemas/Id'}
+        schoolId: {$ref: '#/components/schemas/Id'}
+    ChildSummary:
+      type: object
+      required: [id, schoolId, schoolName, firstName, lastName, categoryName, teamName, photoFilename]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        schoolId: {$ref: '#/components/schemas/Id'}
+        schoolName: {type: string}
+        firstName: {type: string}
+        lastName: {type: string}
+        categoryName: {type: string, nullable: true}
+        teamName: {type: string, nullable: true}
+        photoFilename: {type: string, nullable: true}
+    ChildDetail:
+      description: Omite CURP, domicilio y notas internas.
+      allOf:
+        - {$ref: '#/components/schemas/ChildSummary'}
+        - type: object
+          required: [scholarships, stats]
+          properties:
+            birthDate: {type: string, format: date, nullable: true}
+            enrolledOn: {type: string, format: date, nullable: true}
+            position: {type: string, nullable: true}
+            dominantFoot: {type: string, nullable: true}
+            jerseySize: {type: string, nullable: true}
+            bloodType: {type: string, nullable: true}
+            allergies: {type: string, nullable: true}
+            emergencyName: {type: string, nullable: true}
+            emergencyPhone: {type: string, nullable: true}
+            scholarships: {type: array, items: {type: string}}
+            stats: {$ref: '#/components/schemas/StudentStats'}
+    StudentStats:
+      type: object
+      required: [matchesPlayed, goals, assists, yellowCards, redCards, minutesPlayed, sessionsTotal, sessionsPresent, attendanceRate]
+      properties:
+        matchesPlayed: {type: integer}
+        goals: {type: integer}
+        assists: {type: integer}
+        yellowCards: {type: integer}
+        redCards: {type: integer}
+        minutesPlayed: {type: integer}
+        sessionsTotal: {type: integer}
+        sessionsPresent: {type: integer}
+        attendanceRate: {type: integer}
+    Charge:
+      type: object
+      required: [id, studentId, childName, schoolId, schoolName, description, period, amountCents, currency, dueDate, status, overdue, paidOn]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        studentId: {$ref: '#/components/schemas/Id'}
+        childName: {type: string}
+        schoolId: {$ref: '#/components/schemas/Id'}
+        schoolName: {type: string}
+        description: {type: string}
+        period: {type: string, nullable: true}
+        amountCents: {type: integer}
+        currency: {type: string}
+        dueDate: {type: string, format: date, nullable: true}
+        status: {type: string, enum: [pending, paid, failed, canceled, refunded]}
+        overdue: {type: boolean}
+        paidOn: {type: string, format: date, nullable: true}
+    FamilyCharges:
+      type: object
+      required: [pending, history, totals, schools, autopay]
+      properties:
+        pending: {type: array, items: {$ref: '#/components/schemas/Charge'}}
+        history: {type: array, maxItems: 100, items: {$ref: '#/components/schemas/Charge'}}
+        totals: {type: array, items: {$ref: '#/components/schemas/MoneyTotal'}}
+        schools: {type: array, items: {$ref: '#/components/schemas/SchoolContact'}}
+        autopay: {type: array, items: {$ref: '#/components/schemas/Autopay'}}
+    MoneyTotal:
+      type: object
+      required: [currency, amountCents]
+      properties:
+        currency: {type: string}
+        amountCents: {type: integer}
+    SchoolContact:
+      type: object
+      required: [id, name, phone, email, onlinePayments]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        name: {type: string}
+        phone: {type: string, nullable: true}
+        email: {type: string, nullable: true}
+        onlinePayments: {type: boolean}
+    Autopay:
+      type: object
+      required: [studentId, childName, active]
+      properties:
+        studentId: {$ref: '#/components/schemas/Id'}
+        childName: {type: string}
+        active: {type: boolean}
+    PendingCallup:
+      type: object
+      required: [callupId, matchId, schoolId, childName, teamName, opponentName, startsAtLocal, timeZone]
+      properties:
+        callupId: {$ref: '#/components/schemas/Id'}
+        matchId: {$ref: '#/components/schemas/Id'}
+        schoolId: {$ref: '#/components/schemas/Id'}
+        childName: {type: string}
+        teamName: {type: string, nullable: true}
+        opponentName: {type: string}
+        startsAtLocal: {type: string}
+        timeZone: {type: string}
+    UpcomingEvent:
+      type: object
+      required: [id, kindLabel, title, startsAtLocal, timeZone, location, teamName, childNames]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        kindLabel: {type: string}
+        title: {type: string}
+        startsAtLocal: {type: string}
+        timeZone: {type: string}
+        location: {type: string, nullable: true}
+        teamName: {type: string, nullable: true}
+        childNames: {type: array, items: {type: string}}
+    FamilyHome:
+      type: object
+      required: [children, nextCharge, pendingCallup, upcoming, unreadNotifications]
+      properties:
+        children: {type: array, items: {$ref: '#/components/schemas/ChildSummary'}}
+        nextCharge: {nullable: true, allOf: [{$ref: '#/components/schemas/Charge'}]}
+        pendingCallup: {nullable: true, allOf: [{$ref: '#/components/schemas/PendingCallup'}]}
+        upcoming: {type: array, items: {$ref: '#/components/schemas/UpcomingEvent'}}
+        unreadNotifications: {type: integer}
+    StandingRow:
+      type: object
+      required: [teamName, isOurs, won, drawn, lost, goalDifference, points]
+      properties:
+        teamName: {type: string}
+        isOurs: {type: boolean}
+        won: {type: integer}
+        drawn: {type: integer}
+        lost: {type: integer}
+        goalDifference: {type: integer}
+        points: {type: integer}
+    Competition:
+      type: object
+      required: [id, name, formatLabel, rows]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        name: {type: string}
+        formatLabel: {type: string}
+        rows: {type: array, items: {$ref: '#/components/schemas/StandingRow'}}
+    Standings:
+      type: object
+      required: [competitions]
+      properties:
+        competitions: {type: array, items: {$ref: '#/components/schemas/Competition'}}
+    Notification:
+      type: object
+      required: [id, schoolId, type, title, body, link, createdAt, read]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        schoolId: {$ref: '#/components/schemas/Id'}
+        type: {type: string}
+        title: {type: string}
+        body: {type: string}
+        link: {type: string, nullable: true}
+        createdAt: {type: string, format: date-time}
+        read: {type: boolean}
+    Notifications:
+      type: object
+      required: [unreadCount, items]
+      properties:
+        unreadCount: {type: integer}
+        items: {type: array, maxItems: 40, items: {$ref: '#/components/schemas/Notification'}}
+    SignedImage:
+      type: object
+      required: [url]
+      properties:
+        url: {type: string, format: uri}
     Error:
       type: object
       required: [code, message, requestId]

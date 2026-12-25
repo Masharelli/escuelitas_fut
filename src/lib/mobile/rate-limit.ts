@@ -40,6 +40,27 @@ export const LOGOUT_IP_POLICY: RateLimitPolicy = {
   blockMs: 2 * 60_000,
 };
 
+export const REGISTER_IP_POLICY: RateLimitPolicy = {
+  scope: "register:ip",
+  maxAttempts: 30,
+  windowMs: 10 * 60_000,
+  blockMs: 5 * 60_000,
+};
+
+export const PASSWORD_FORGOT_IP_POLICY: RateLimitPolicy = {
+  scope: "password-forgot:ip",
+  maxAttempts: 10,
+  windowMs: 10 * 60_000,
+  blockMs: 5 * 60_000,
+};
+
+export const INVITATION_IP_POLICY: RateLimitPolicy = {
+  scope: "invitation:ip",
+  maxAttempts: 40,
+  windowMs: 10 * 60_000,
+  blockMs: 5 * 60_000,
+};
+
 function rateLimitKey(scope: string, subject: string): string {
   const digest = createHash("sha256")
     .update(`${scope}:${subject.trim().toLowerCase()}`)

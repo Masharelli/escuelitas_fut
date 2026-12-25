@@ -145,3 +145,11 @@ export async function getFamilyAgenda(
 export type AgendaEvent = Awaited<ReturnType<typeof getFamilyAgenda>>["events"][number];
 export type AgendaResponse = Awaited<ReturnType<typeof getFamilyAgenda>>["responses"][number];
 export type AgendaCompetition = Awaited<ReturnType<typeof getFamilyAgenda>>["competitions"][number];
+
+/** Mapa del evento: el enlace de la escuela o una búsqueda por sede y ciudad. */
+export function locationHref(event: AgendaEvent, city?: string | null) {
+  const map = event.kind === "match" && event.mapUrl ? URL.parse(event.mapUrl) : null;
+  if (map?.protocol === "https:" || map?.protocol === "http:") return map.href;
+  if (!event.location) return undefined;
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([event.location, city].filter(Boolean).join(", "))}`;
+}

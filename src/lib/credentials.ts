@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { db } from "@/db";
 import { users } from "@/db/schema";
+import { newPasswordSchema } from "@/lib/password";
 
 // Auth.js añade campos internos (csrfToken, callbackUrl, redirect) al invocar authorize(raw).
 export const credentialsInputSchema = z.object({
@@ -14,6 +15,12 @@ export const credentialsInputSchema = z.object({
 
 // La API móvil aplica OpenAPI `additionalProperties: false`.
 export const strictCredentialsInputSchema = credentialsInputSchema.strict();
+
+export const registerInputSchema = z.object({
+  name: z.string().trim().min(2, "Escribe tu nombre").max(120, "El nombre es demasiado largo"),
+  email: z.string().trim().toLowerCase().pipe(z.email("Correo inválido")),
+  password: newPasswordSchema,
+});
 
 // Hash señuelo de costo 10, distinto en cada arranque, para equilibrar tiempos
 // cuando el correo no existe o no tiene contraseña.
@@ -80,4 +87,14 @@ export async function verifyPasswordCredentials(
     emailVerified: user.emailVerified,
     sessionVersion: user.sessionVersion,
   };
+}
+
+/** Crea la cuenta con contraseña, o devuelve null si el correo ya está en uso. */
+export async function createPasswordUser(input: z.output<typeof registerInputSchema>) {
+  const passwordHash = await bcrypt.hash(input.password, 10);
+  const [user] = await db.insert(users)
+    .values({ name: input.name, email: input.email, passwordHash })
+    .onConflictDoNothing()
+    .returning({ id: users.id, sessionVersion: users.sessionVersion });
+  return user ?? null;
 }

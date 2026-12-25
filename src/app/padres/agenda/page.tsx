@@ -6,7 +6,7 @@ import { EmptyState, PageHeader } from "@/components/ui";
 import { rankTournamentStandings, scoreLabel, TOURNAMENT_FORMAT_LABELS } from "@/lib/competition";
 import { getFamilyPortal } from "@/lib/guardians";
 import { schoolNow } from "@/lib/calendar";
-import { getFamilyAgenda, type AgendaCompetition, type AgendaEvent, type AgendaFilter, type AgendaResponse } from "./data";
+import { getFamilyAgenda, locationHref, type AgendaCompetition, type AgendaEvent, type AgendaFilter, type AgendaResponse } from "./data";
 
 const TYPES: { id: AgendaFilter; label: string }[] = [
   { id: "todos", label: "Todos" },
@@ -169,13 +169,6 @@ function FilterLink({ href, active, label, children }: { href: string; active?: 
 
 function eventId(event: AgendaEvent) {
   return event.kind === "match" ? `partido-${event.id}` : `entrenamiento-${event.id}`;
-}
-
-function locationHref(event: AgendaEvent, city?: string | null) {
-  const map = event.kind === "match" && event.mapUrl ? URL.parse(event.mapUrl) : null;
-  if (map?.protocol === "https:" || map?.protocol === "http:") return map.href;
-  if (!event.location) return undefined;
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([event.location, city].filter(Boolean).join(", "))}`;
 }
 
 function EventCard({ event, kids, responses, userId, now }: {

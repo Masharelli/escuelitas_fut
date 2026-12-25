@@ -35,6 +35,9 @@ registerHooks({
     if (specifier === "next/cache") {
       return { url: "mobile-test:cache", shortCircuit: true };
     }
+    if (specifier === "next/server") {
+      return { url: "mobile-test:server", shortCircuit: true };
+    }
     if (specifier === "next/headers") {
       return { url: "mobile-test:headers", shortCircuit: true };
     }
@@ -80,6 +83,13 @@ registerHooks({
         format: "module",
         source:
           "export const revalidatePath = (p) => { globalThis.revalidatedPaths?.push(p); };",
+        shortCircuit: true,
+      };
+    }
+    if (url === "mobile-test:server") {
+      return {
+        format: "module",
+        source: "export const after = (task) => { globalThis.afterTasks.push(task); };",
         shortCircuit: true,
       };
     }
@@ -1041,12 +1051,11 @@ try {
       assertNoStore(agendaARes);
       const agendaA = await agendaARes.json();
       assert.equal(agendaA.nextCursor, null);
-      // 4 eventos activos en A1: training (08), matchMain (09 18:00), matchPartial (10 10:30), event (12 11:00)
-      // Excluye matchCanceled y matchAlienA2
-      assert.equal(agendaA.events.length, 4);
+      // A1: training (08), matchMain (09), matchPartial (10), matchCanceled (11) y event (12). Excluye matchAlienA2
+      assert.equal(agendaA.events.length, 5);
       assert.deepEqual(
         agendaA.events.map((e) => e.kind),
-        ["training", "match", "match", "event"]
+        ["training", "match", "match", "match", "event"]
       );
 
       const serialized = JSON.stringify(agendaA);
@@ -1065,11 +1074,10 @@ try {
         false,
         "No debe incluir equipos sin hijos vinculados"
       );
-      assert.equal(
-        serialized.includes(matchCanceled.id),
-        false,
-        "No debe incluir partido cancelado como activo"
-      );
+      // El cancelado se muestra como tal, sin convocatoria que responder
+      const canceledEvent = agendaA.events.find((e) => e.id === matchCanceled.id);
+      assert.equal(canceledEvent.status, "canceled");
+      assert.ok(canceledEvent.children.every((c) => c.callupId === null));
 
       const mainEvent = agendaA.events.find((e) => e.id === matchMain.id);
       assert.ok(mainEvent);
@@ -1120,7 +1128,7 @@ try {
           )
         )
       ).json();
-      assert.equal(agendaAll.events.length, 5);
+      assert.equal(agendaAll.events.length, 6);
       const eventB = agendaAll.events.find((e) => e.id === matchB1.id);
       assert.ok(eventB);
       assert.equal(eventB.children[0].callupId, callupChildB.id);
@@ -1323,8 +1331,163 @@ try {
       ]);
     }
 
+    // 9. M3: portal familiar, avisos, invitaciones, registro y recuperación
+    {
+      const api = "http://localhost/api/mobile/v1";
+      const bearer = (session) => ({ authorization: `Bearer ${session.accessToken}` });
+      const get = (handler, path, session, params) =>
+        handler(new Request(`${api}${path}`, { headers: session ? bearer(session) : {} }), {
+          params: Promise.resolve(params ?? {}),
+        });
+      const load = (path) => import(`@/app/api/mobile/v1/${path}/route`);
+      const { GET: home } = await load("family/home");
+      const { GET: chargesGet } = await load("family/charges");
+      const { GET: standings } = await load("family/standings");
+      const { GET: childGet } = await load("family/children/[studentId]");
+      const { GET: noticesGet } = await load("notifications");
+      const { POST: noticesRead } = await load("notifications/read");
+      const { GET: imageGet } = await load("images/[filename]");
+      const { POST: preview } = await load("family/invitations/preview");
+      const { POST: accept } = await load("family/invitations/accept");
+      const { POST: register } = await load("auth/register");
+      const { POST: forgot } = await load("auth/password/forgot");
+
+      const [charge, coveredCharge, chargeB, alienCharge] = await tx.insert(schema.charges).values([
+        { schoolId: schoolA.id, studentId: sibling1.id, kind: "monthly", description: "Cuota A", amountCents: 65000, dueDate: "2020-01-10", status: "pending" },
+        { schoolId: schoolA.id, studentId: sibling2.id, kind: "monthly", description: "Beca total", amountCents: 0, status: "pending" },
+        { schoolId: schoolB.id, studentId: childB.id, kind: "monthly", description: "Cuota B", amountCents: 40000, status: "pending" },
+        { schoolId: schoolA.id, studentId: alienStudent.id, kind: "monthly", description: "Cuota ajena", amountCents: 99900, status: "pending" },
+      ]).returning();
+      await tx.insert(schema.notifications).values([
+        { schoolId: schoolA.id, userId: tutor.id, type: "general", title: "Aviso A", body: "a" },
+        { schoolId: schoolB.id, userId: tutor.id, type: "general", title: "Aviso B", body: "b" },
+        { schoolId: schoolA.id, userId: alienTutor.id, type: "general", title: "Aviso ajeno", body: "x" },
+      ]);
+
+      // Sin sesión, sin escuela y escuela sin vínculo
+      for (const [handler, path] of [
+        [home, "/family/home"], [chargesGet, "/family/charges"],
+        [standings, "/family/standings"], [noticesGet, "/notifications"],
+      ]) {
+        assert.equal((await get(handler, `${path}?schoolId=all`)).status, 401);
+        assert.equal((await get(handler, path, tutorDevice2)).status, 422);
+        assert.equal((await get(handler, `${path}?schoolId=${leagueL.id}`, tutorDevice2)).status, 403);
+        const ok = await get(handler, `${path}?schoolId=${schoolA.id}`, tutorDevice2);
+        assert.equal(ok.status, 200);
+        assertNoStore(ok);
+        const text = await ok.text();
+        for (const secret of [alienStudent.id, alienCharge.id, "Aviso ajeno", "Aviso B", chargeB.id, "rsvpToken", "stripe"]) {
+          assert.equal(text.includes(secret), false, `${path} filtró ${secret}`);
+        }
+      }
+
+      const homeA = await (await get(home, `/family/home?schoolId=${schoolA.id}`, tutorDevice2)).json();
+      assert.deepEqual(homeA.children.map((c) => c.firstName).sort(), ["Alex", "Sam"]);
+      assert.equal(homeA.nextCharge.id, charge.id);
+      assert.equal(homeA.nextCharge.overdue, true);
+      assert.equal(homeA.unreadNotifications, 1);
+
+      const chargesAll = await (await get(chargesGet, "/family/charges?schoolId=all", tutorDevice2)).json();
+      assert.deepEqual(chargesAll.pending.map((c) => c.id), [charge.id, chargeB.id]);
+      assert.deepEqual(chargesAll.history.map((c) => c.id), [coveredCharge.id]);
+      assert.deepEqual(chargesAll.totals, [{ currency: "MXN", amountCents: 105000 }]);
+
+      // Ficha: propia sí, ajena 404, sin CURP ni domicilio
+      await tx.update(schema.students).set({ curp: "CURPSECRETA", address: "Calle Secreta" }).where(eq(schema.students.id, sibling1.id));
+      const ownChild = await get(childGet, `/family/children/${sibling1.id}`, tutorDevice2, { studentId: sibling1.id });
+      assert.equal(ownChild.status, 200);
+      assert.doesNotMatch(await ownChild.text(), /SECRETA|Secreta/);
+      assert.equal((await get(childGet, "/family/children/x", tutorDevice2, { studentId: alienStudent.id })).status, 404);
+
+      // Foto ajena: 404 aunque exista
+      const photo = `alumno_${uid()}.png`;
+      await tx.update(schema.students).set({ photoUrl: `/api/images/${photo}` }).where(eq(schema.students.id, alienStudent.id));
+      assert.equal((await get(imageGet, "/images/x", tutorDevice2, { filename: photo })).status, 404);
+
+      // Marcar leídos en A conserva B y los avisos de otra cuenta
+      assert.equal((await noticesRead(jsonReq(`${api}/notifications/read`, "POST", { schoolId: schoolA.id }, bearer(tutorDevice2)))).status, 204);
+      const noticesAll = await (await get(noticesGet, "/notifications?schoolId=all", tutorDevice2)).json();
+      assert.equal(noticesAll.unreadCount, 1);
+      assert.deepEqual(noticesAll.items.filter((n) => !n.read).map((n) => n.title), ["Aviso B"]);
+      const alienUnread = await tx.query.notifications.findFirst({ where: eq(schema.notifications.title, "Aviso ajeno") });
+      assert.equal(alienUnread.readAt, null);
+
+      // Registro: sesión inmediata, sin vincular menores por correo, y correo repetido
+      const newEmail = `alta.${uid()}@escuelitas.test`;
+      const post = (handler, path, body, session) =>
+        handler(jsonReq(`${api}${path}`, "POST", body, session ? bearer(session) : {}));
+      await tx.update(schema.students).set({ guardianEmail: newEmail }).where(eq(schema.students.id, teammateDual.id));
+      const signup = { name: "Alta Móvil", email: newEmail.toUpperCase(), password: secretPassword };
+      assert.equal((await post(register, "/auth/register", { ...signup, password: "corta" })).status, 422);
+      const registered = await post(register, "/auth/register", signup);
+      assert.equal(registered.status, 201);
+      const newSession = await registered.json();
+      assertSessionPayload(newSession);
+      const newMe = await (await meHandler(new Request(`${api}/me`, { headers: bearer(newSession) }))).json();
+      assert.deepEqual(newMe.schools, [], "Un correo sin verificar no vincula menores");
+      const repeated = await post(register, "/auth/register", signup);
+      assert.equal(repeated.status, 409);
+      assertErrorPayload(await repeated.json());
+
+      // Invitaciones: vigente, reintento, segunda cuenta, vencida y revocada
+      const day = 24 * 60 * 60 * 1000;
+      const [valid, expired, revoked] = await tx.insert(schema.guardianInvitations).values([
+        { schoolId: schoolA.id, studentId: sibling2.id },
+        { schoolId: schoolA.id, studentId: teammateDual.id, createdAt: new Date(Date.now() - 8 * day) },
+        { schoolId: schoolA.id, studentId: teammateDual.id, status: "revoked" },
+      ]).returning();
+      const seen = await post(preview, "/family/invitations/preview", { token: valid.token });
+      assert.equal(seen.status, 200);
+      assert.deepEqual(await seen.json(), { childName: "Sam Test", schoolName: "Escuela A Test", categoryName: null, teamName: "Sub-10 A1" });
+      assert.equal((await post(accept, "/family/invitations/accept", { token: valid.token })).status, 401);
+      for (let i = 0; i < 2; i++) {
+        const accepted = await post(accept, "/family/invitations/accept", { token: valid.token }, newSession);
+        assert.equal(accepted.status, 200, "Reintentar con la misma cuenta es idempotente");
+        assert.deepEqual(await accepted.json(), { studentId: sibling2.id, schoolId: schoolA.id });
+      }
+      const newLinks = await tx.query.guardianships.findMany({ where: eq(schema.guardianships.userId, newMe.userId) });
+      assert.deepEqual(newLinks.map((l) => l.studentId), [sibling2.id]);
+      const otherSession = await (await post(loginHandler, "/auth/login", { email: alienTutor.email, password: secretPassword })).json();
+      for (const token of [valid.token, expired.token, revoked.token, "inexistente"]) {
+        assert.equal((await post(accept, "/family/invitations/accept", { token }, otherSession)).status, 404);
+        assert.equal((await post(preview, "/family/invitations/preview", { token })).status, 404);
+      }
+
+      // Recuperación: misma respuesta exista o no la cuenta; restablecer cierra la sesión móvil
+      const savedEnv = { ...process.env };
+      const savedFetch = globalThis.fetch;
+      const emails = [];
+      globalThis.afterTasks = [];
+      try {
+        delete process.env.RESEND_API_KEY;
+        assert.equal((await post(forgot, "/auth/password/forgot", { email: newEmail })).status, 503);
+        Object.assign(process.env, { RESEND_API_KEY: "prueba", EMAIL_FROM: "qa@escuelitas.test", APP_URL: "https://app.example" });
+        globalThis.fetch = async (_url, options) => {
+          emails.push(options.body);
+          return Response.json({ id: "correo" });
+        };
+        for (const email of [newEmail, `nadie.${uid()}@escuelitas.test`]) {
+          assert.equal((await post(forgot, "/auth/password/forgot", { email })).status, 204);
+        }
+        for (const task of globalThis.afterTasks) await task();
+      } finally {
+        globalThis.fetch = savedFetch;
+        for (const key of ["RESEND_API_KEY", "EMAIL_FROM", "APP_URL"]) {
+          if (savedEnv[key] === undefined) delete process.env[key];
+          else process.env[key] = savedEnv[key];
+        }
+        delete globalThis.afterTasks;
+      }
+      assert.equal(emails.length, 1, "Solo se escribe a la cuenta existente");
+      const resetToken = emails[0].match(/token=([A-Za-z0-9_-]{43})/)[1];
+      const { resetPassword } = await import("@/lib/password-reset");
+      assert.equal(await resetPassword(resetToken, "OtraClaveSegura2027"), newEmail);
+      assert.equal((await meHandler(new Request(`${api}/me`, { headers: bearer(newSession) }))).status, 401);
+      assert.equal((await post(refreshHandler, "/auth/refresh", { refreshToken: newSession.refreshToken })).status, 401);
+    }
+
     console.log(
-      "API móvil v1 (M1 y M2): RLS, sesiones rotatorias, detección de reúso, límites 429, /me, agenda con cursor firmado y convocatorias de hermanos verificados en PostgreSQL local con rollback."
+      "API móvil v1 (M1 a M3): RLS, sesiones rotatorias, detección de reúso, límites 429, /me, agenda con cursor firmado y convocatorias de hermanos, portal familiar, invitaciones, registro y recuperación verificados en PostgreSQL local con rollback."
     );
     throw rollbackSignal;
   });

@@ -1,29 +1,18 @@
 "use server";
 
-import bcrypt from "bcryptjs";
-import { eq } from "drizzle-orm";
-import { z } from "zod";
 import { AuthError } from "next-auth";
 
 import { signIn } from "@/auth";
-import { db } from "@/db";
-import { users } from "@/db/schema";
-import { newPasswordSchema } from "@/lib/password";
+import { createPasswordUser, registerInputSchema } from "@/lib/credentials";
 import { safeNext } from "@/lib/safe-next";
 
 export type ActionState = { error?: string } | undefined;
-
-const registerSchema = z.object({
-  name: z.string().min(2, "Escribe tu nombre"),
-  email: z.string().email("Correo inválido"),
-  password: newPasswordSchema,
-});
 
 export async function registerUser(
   _prev: ActionState,
   formData: FormData
 ): Promise<ActionState> {
-  const parsed = registerSchema.safeParse({
+  const parsed = registerInputSchema.safeParse({
     name: formData.get("name"),
     email: formData.get("email"),
     password: formData.get("password"),
@@ -33,26 +22,14 @@ export async function registerUser(
     return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
   }
 
-  const email = parsed.data.email.toLowerCase();
-
-  const existing = await db.query.users.findFirst({
-    where: eq(users.email, email),
-  });
-  if (existing) {
+  if (!(await createPasswordUser(parsed.data))) {
     return { error: "Ya existe una cuenta con este correo" };
   }
-
-  const passwordHash = await bcrypt.hash(parsed.data.password, 10);
-  await db.insert(users).values({
-    name: parsed.data.name,
-    email,
-    passwordHash,
-  });
 
   // Inicia sesión automáticamente tras registrarse. Por defecto la página de
   // inicio decide a dónde llevarlo; si viene de una invitación, vuelve a ella.
   await signIn("credentials", {
-    email,
+    email: parsed.data.email,
     password: parsed.data.password,
     redirectTo: safeNext(formData.get("next")),
   });

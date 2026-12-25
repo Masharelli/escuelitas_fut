@@ -12,6 +12,8 @@ export async function getFamilyHomeAgenda(children: Child[], now: Date) {
 
   const [pending, games, sessions] = await Promise.all([
     db.select({
+      id: callups.id,
+      schoolId: callups.schoolId,
       matchId: matches.id,
       studentId: callups.studentId,
       opponent: matches.opponentName,

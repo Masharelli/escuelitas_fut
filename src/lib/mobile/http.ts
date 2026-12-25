@@ -66,6 +66,9 @@ export function mobileErrorResponse(
     );
   }
 
+  // Solo el tipo de error: el mensaje de la base puede incluir datos personales.
+  console.error("[mobile-api]", requestId, error instanceof Error ? error.name : "Error");
+
   return mobileJson(
     {
       code: "INTERNAL_ERROR",

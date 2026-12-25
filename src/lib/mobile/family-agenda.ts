@@ -1,8 +1,8 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 
-import { getFamilyAgenda } from "@/app/padres/agenda/data";
-import { getMyChildren } from "@/lib/guardians";
+import { getFamilyAgenda, locationHref } from "@/app/padres/agenda/data";
+import { requireFamilyScope } from "@/lib/mobile/family-scope";
 import { MobileApiError } from "@/lib/mobile/http";
 
 export const SCHOOL_TIME_ZONE = "America/Mexico_City";
@@ -28,6 +28,10 @@ export type MobileAgendaEvent = {
   startsAtLocal: string;
   timeZone: string;
   location: string | null;
+  mapUrl: string | null;
+  requiredUniform: string | null;
+  status: "scheduled" | "played" | "canceled" | "postponed";
+  score: { ours: number; opponent: number } | null;
   children: MobileAgendaChildEntry[];
 };
 
@@ -233,32 +237,8 @@ export async function listMobileFamilyAgenda(
   }
 
   // 1. Filtrar hijos vinculados autorizados antes de consultar eventos.
-  const linkedChildren = await getMyChildren(userId);
-  const authorizedSchoolIds = [
-    ...new Set(linkedChildren.map((child) => child.schoolId)),
-  ].sort();
-
-  if (authorizedSchoolIds.length === 0) {
-    throw new MobileApiError(
-      403,
-      "FORBIDDEN",
-      "Tu cuenta no tiene acceso familiar activo en ninguna escuela."
-    );
-  }
-
-  let targetSchoolIds: string[];
-  if (schoolId === "all") {
-    targetSchoolIds = authorizedSchoolIds;
-  } else {
-    if (!authorizedSchoolIds.includes(schoolId)) {
-      throw new MobileApiError(
-        403,
-        "FORBIDDEN",
-        "No tienes acceso familiar autorizado en esta escuela."
-      );
-    }
-    targetSchoolIds = [schoolId];
-  }
+  const { linkedChildren, authorizedSchoolIds, targetSchoolIds } =
+    await requireFamilyScope(userId, schoolId);
 
   const scopeFingerprint = authorizedSchoolIds.join(",");
   const afterKey = cursor
@@ -331,13 +311,6 @@ export async function listMobileFamilyAgenda(
   const mapped: MobileAgendaEvent[] = [];
 
   for (const event of rawEvents) {
-    if (
-      event.kind === "match" &&
-      (event.status === "canceled" || event.status === "postponed")
-    ) {
-      continue;
-    }
-
     const eventChildren = scopedChildren
       .filter(
         (child) =>
@@ -383,6 +356,22 @@ export async function listMobileFamilyAgenda(
       startsAtLocal: formatStartsAtLocal(event.date),
       timeZone: SCHOOL_TIME_ZONE,
       location: event.location ?? null,
+      mapUrl:
+        locationHref(
+          event,
+          scopedChildren.find((child) => child.schoolId === event.schoolId)
+            ?.tenant.city
+        ) ?? null,
+      requiredUniform:
+        event.kind === "match" ? event.requiredUniform : null,
+      status: event.kind === "match" ? event.status : "scheduled",
+      score:
+        event.kind === "match" &&
+        event.status === "played" &&
+        event.ourScore !== null &&
+        event.opponentScore !== null
+          ? { ours: event.ourScore, opponent: event.opponentScore }
+          : null,
       children: eventChildren,
     });
   }

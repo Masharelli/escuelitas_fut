@@ -103,9 +103,13 @@ const deps = {
   "@/lib/coach": "export const getCoachTeamIds=async()=>globalThis.imageCheck.coachTeamIds;",
   "@/lib/invitations": "export const getInvitationByToken=async(token)=>globalThis.imageCheck.invitation?.token===token && globalThis.imageCheck.invitation.status==='pending'?globalThis.imageCheck.invitation:null;",
 };
-let handlerCode = ts.transpileModule(await readFile("src/app/api/images/[filename]/route.ts", "utf8"), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
-for (const [name, code] of Object.entries(deps)) handlerCode = handlerCode.replaceAll(`"${name}"`, JSON.stringify(asModule(code)));
-const { GET } = await import(asModule(handlerCode));
+const loadSource = async (file) => {
+  let code = ts.transpileModule(await readFile(file, "utf8"), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
+  for (const [name, source] of Object.entries(deps)) code = code.replaceAll(`"${name}"`, JSON.stringify(asModule(source)));
+  return code;
+};
+deps["@/lib/private-images"] = await loadSource("src/lib/private-images.ts");
+const { GET } = await import(asModule(await loadSource("src/app/api/images/[filename]/route.ts")));
 const filename = "alumno_00000000-0000-4000-8000-000000000001.png";
 const student = { id: "student-a", schoolId: "school-a", teamId: "team-a", photoUrl: `/api/images/${filename}` };
 const savedFetch = globalThis.fetch;
