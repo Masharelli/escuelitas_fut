@@ -23,7 +23,8 @@ export default async function LoginPage({
   const school = typeof e === "string" && e ? await getSchoolBySlug(e) : null;
   const target = (typeof next === "string" ? safeNext(next) : undefined)
     ?? (school ? `/acceso-familias?e=${encodeURIComponent(school.slug)}` : undefined);
-  const familyLogin = target === "/padres" || target?.startsWith("/padres/") || target?.startsWith("/acceso-familias?e=");
+  const targetPath = target?.split(/[?#]/, 1)[0];
+  const familyLogin = targetPath === "/padres" || targetPath?.startsWith("/padres/") || targetPath === "/acceso-familias";
   if ((await auth())?.user?.id) redirect(familyLogin && target ? target : "/");
 
   // Preserva el contexto (a dónde ir + de qué escuela) al cambiar a registro.
@@ -35,7 +36,7 @@ export default async function LoginPage({
   return (
     <TenantTheme primaryColor={school?.primaryColor}>
       <AuthShell
-        title="Iniciar sesión"
+        title={familyLogin ? "Portal de padres" : "Iniciar sesión"}
         subtitle={
           school
             ? `Entra a ${school.name}.`

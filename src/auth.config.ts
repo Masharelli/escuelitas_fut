@@ -1,5 +1,6 @@
 import type { NextAuthConfig } from "next-auth";
 import Google from "next-auth/providers/google";
+import { NextResponse } from "next/server";
 
 /**
  * Configuración base, segura para el runtime "edge" (middleware).
@@ -26,6 +27,11 @@ export const authConfig = {
     authorized({ auth, request: { nextUrl } }) {
       const isLoggedIn = !!auth?.user;
       const path = nextUrl.pathname;
+      if (!isLoggedIn && (path === "/padres" || path.startsWith("/padres/"))) {
+        const login = new URL("/login", nextUrl);
+        login.searchParams.set("next", `${path}${nextUrl.search}`);
+        return NextResponse.redirect(login);
+      }
       const isProtected = path.startsWith("/admin") || path.startsWith("/padres");
       return !isProtected || isLoggedIn;
     },
