@@ -1830,15 +1830,77 @@ try {
       assert.ok(category);
       assert.equal((await action("createTeam", { name: "Equipo M7", categoryId: category.id }, admin))[0], 200);
       const team = (await view("equipos"))[1].rows.find((r) => r.title === "Equipo M7");
-      assert.equal((await action("createStudent", { firstName: "Alumno", lastName: "Nuevo M7", teamId: team.id }, admin))[0], 200);
+      assert.equal((await action("createStudent", {
+        firstName: "Alumno", lastName: "Nuevo M7", categoryId: category.id, teamId: team.id,
+      }, admin))[0], 200);
       const [, pupils] = await view("alumnos", admin, "?q=Nuevo%20M7");
       assert.equal(pupils.rows.length, 1);
       const pupil = pupils.rows[0].id;
 
+      const [, ownerPayments] = await view("pagos");
+      assert.ok(ownerPayments.actions.includes("createOneOffCharge"));
+      assert.equal(ownerPayments.forms.createOneOffCharge.label, "Nuevo cobro");
+      assert.ok(ownerPayments.options.students.some(({ value }) => value === pupil));
+      assert.ok(ownerPayments.options.categories.some(({ value }) => value === category.id));
+      const [, adminPayments] = await view("pagos", admin);
+      assert.ok(adminPayments.actions.includes("createOneOffCharge"));
+      assert.ok(adminPayments.actions.includes("generateCharges"));
+      assert.ok(adminPayments.options.students.some(({ value }) => value === pupil));
+      assert.ok(adminPayments.options.categories.some(({ value }) => value === category.id));
+      assert.ok(adminPayments.options.teams.some(({ value }) => value === team.id));
+      assert.ok(!adminPayments.options.teams.some(({ value }) => value === teamB1.id));
+      const [, plans] = await view("cuotas");
+      assert.ok(!plans.actions.includes("createOneOffCharge"));
+      assert.ok(plans.actions.includes("createPlan"));
+
       const { billingDate } = await import("@/lib/billing-rules");
       const period = billingDate().slice(0, 7);
       assert.equal((await action("createExpense", { category: "renta_campo", amount: "20", description: "Gasto M7", spentOn: billingDate() }, admin))[0], 200);
-      assert.equal((await action("createOneOffCharge", { kind: "product", name: "Cargo sintético M7", amount: "250", target: "student", studentId: pupil }))[0], 200);
+      const productCharge = { kind: "product", name: "Cargo sintético M7", amount: "250", target: "student", studentId: pupil };
+      assert.equal((await action("createOneOffCharge", productCharge, coach))[0], 403);
+      assert.equal((await action("createOneOffCharge", productCharge, admin))[0], 200);
+      assert.equal((await action("createOneOffCharge", {
+        kind: "event", name: "Inscripción torneo M7", amount: "150", target: "category", categoryId: category.id,
+      }, admin))[0], 200);
+      assert.equal((await view("pagos", admin, "?kind=event&q=Inscripción%20torneo%20M7"))[1].rows[0].amountCents, 15000);
+
+      const selectedCharge = {
+        kind: "event", name: "Torneo por selección QA", amount: "125.50", target: "students", studentIds: [pupil, sibling1.id],
+      };
+      const [previewStatus, { preview }] = await action("previewOneOffCharge", selectedCharge, admin);
+      assert.equal(previewStatus, 200);
+      assert.deepEqual([preview.recipientCount, preview.amountCents, preview.totalCents], [2, 12550, 25100]);
+      assert.equal((await view("pagos", admin, "?q=Torneo%20por%20selección%20QA"))[1].rows.length, 0);
+      assert.equal((await action("previewOneOffCharge", { ...selectedCharge, studentIds: [pupil, childB.id] }, admin))[0], 422);
+      assert.equal((await action("createOneOffCharge", {
+        ...selectedCharge, studentIds: [pupil, sibling2.id], previewVersion: preview.version,
+      }, admin))[0], 422);
+      assert.equal((await action("createOneOffCharge", { ...selectedCharge, previewVersion: preview.version }, admin))[0], 200);
+      const selectedBills = await tx.query.charges.findMany({ where: (r, o) =>
+        o.and(o.eq(r.schoolId, schoolId), o.eq(r.description, selectedCharge.name)),
+      });
+      assert.deepEqual(selectedBills.map((r) => r.studentId).sort(), [...selectedCharge.studentIds].sort());
+
+      const [teammate, inactiveTeammate] = await tx.insert(schema.students).values([
+        { schoolId, teamId: team.id, firstName: "Compañero", lastName: "Activo QA" },
+        { schoolId, teamId: team.id, firstName: "Compañero", lastName: "Inactivo QA", status: "inactive" },
+      ]).returning();
+      const teamCharge = { kind: "product", name: "Uniforme por equipo QA", amount: "250.50", target: "team", teamId: team.id };
+      const [teamPreviewStatus, { preview: teamPreview }] = await action("previewOneOffCharge", teamCharge, admin);
+      assert.equal(teamPreviewStatus, 200);
+      assert.equal(teamPreview.audience, "Equipo: Equipo M7");
+      assert.deepEqual([teamPreview.recipientCount, teamPreview.amountCents, teamPreview.totalCents], [2, 25050, 50100]);
+      assert.equal((await action("previewOneOffCharge", { ...teamCharge, teamId: teamB1.id }, admin))[0], 422);
+      const confirmTeamCharge = () => action("createOneOffCharge", { ...teamCharge, previewVersion: teamPreview.version }, admin);
+      await tx.update(schema.students).set({ status: "active" }).where(eq(schema.students.id, inactiveTeammate.id));
+      assert.equal((await confirmTeamCharge())[0], 422);
+      await tx.update(schema.students).set({ status: "inactive" }).where(eq(schema.students.id, inactiveTeammate.id));
+      assert.equal((await confirmTeamCharge())[0], 200);
+      const teamBills = await tx.query.charges.findMany({ where: (r, o) =>
+        o.and(o.eq(r.schoolId, schoolId), o.eq(r.description, teamCharge.name)),
+      });
+      assert.deepEqual(teamBills.map((r) => r.studentId).sort(), [pupil, teammate.id].sort());
+
       const [, payments] = await view("pagos", admin, "?q=Cargo%20sint%C3%A9tico%20M7");
       const bill = payments.rows[0].id;
       assert.equal((await action("markChargePaid", { id: bill }, admin))[0], 200);
@@ -1870,10 +1932,14 @@ try {
       const month = new Date(`${period}-01T12:00:00Z`);
       month.setUTCMonth(month.getUTCMonth() + 1);
       const nextPeriod = month.toISOString().slice(0, 7);
+      assert.equal((await action("generateCharges", { period: nextPeriod }, guardian))[0], 403);
+      assert.equal((await action("generateCharges", { period: nextPeriod }, admin))[0], 200);
       assert.equal((await action("generateCharges", { period: nextPeriod }))[0], 200);
-      const monthly = await tx.query.charges.findFirst({ where: (r, o) =>
+      const monthlyCharges = await tx.query.charges.findMany({ where: (r, o) =>
         o.and(o.eq(r.studentId, pupil), o.eq(r.periodMonth, nextPeriod), o.eq(r.kind, "monthly")),
       });
+      assert.equal(monthlyCharges.length, 1);
+      const [monthly] = monthlyCharges;
       assert.equal(monthly.amountCents, 60000);
       assert.equal(monthly.dueDate, `${nextPeriod}-20`);
       const priorYear = Number(period.slice(0, 4)) - 1;

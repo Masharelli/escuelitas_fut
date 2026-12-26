@@ -100,6 +100,21 @@ class AdminSection {
   final int? nextOffset;
 }
 
+class OneOffChargePreview {
+  OneOffChargePreview(Json json)
+    : version = json['version'] as String,
+      concept = json['concept'] as String,
+      audience = json['audience'] as String,
+      recipientCount = json['recipientCount'] as int,
+      amountCents = json['amountCents'] as int,
+      totalCents = json['totalCents'] as int,
+      studentNames = strings(json['studentNames']);
+
+  final String version, concept, audience;
+  final int recipientCount, amountCents, totalCents;
+  final List<String> studentNames;
+}
+
 class AdminRepository {
   const AdminRepository(this.api, {this.isLeague = false});
 
@@ -131,6 +146,18 @@ class AdminRepository {
     authenticated: true,
     body: {'values': values, if (image != null) 'image': image},
   );
+
+  Future<OneOffChargePreview> previewOneOffCharge(
+    String school,
+    Map<String, Object> values,
+  ) async {
+    final response = await api.postJson(
+      '${_root(school)}/actions/previewOneOffCharge',
+      authenticated: true,
+      body: {'values': values},
+    );
+    return OneOffChargePreview(response['preview'] as Json);
+  }
 
   Future<String> export(String school, Map<String, String> filters) async =>
       (await api.getJson(

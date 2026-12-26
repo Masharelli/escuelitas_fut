@@ -1087,6 +1087,7 @@ paths:
     post:
       operationId: performAdminAction
       summary: Ejecutar una operación administrativa autorizada
+      description: Para un cobro puntual, previewOneOffCharge calcula destinatarios e importe sin escribir. Envía la versión obtenida como values.previewVersion al confirmar con createOneOffCharge. Usa target=students y studentIds para seleccionar alumnos, o target=team y teamId para elegir un equipo completo.
       parameters:
         - name: schoolId
           in: path
@@ -1457,6 +1458,17 @@ components:
       required: [ok]
       properties:
         ok: {type: boolean}
+        preview:
+          type: object
+          required: [version, concept, audience, recipientCount, amountCents, totalCents, studentNames]
+          properties:
+            version: {type: string}
+            concept: {type: string}
+            audience: {type: string}
+            recipientCount: {type: integer}
+            amountCents: {type: integer}
+            totalCents: {type: integer}
+            studentNames: {type: array, items: {type: string}}
     AdminExport:
       type: object
       required: [filename, csv]

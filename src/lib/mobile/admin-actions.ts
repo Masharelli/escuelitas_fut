@@ -20,7 +20,7 @@ import { sportConfig, type Sport } from "@/lib/sports";
 export type ControlType = "text" | "number" | "date" | "datetime" | "email" | "image" |
   "select" | "multi" | "check" | "hidden";
 export type AdminField = { name: string; label: string; type?: ControlType; options?: string; required?: boolean };
-type OperationResult = { ok?: boolean; error?: string; conflict?: boolean } | void;
+type OperationResult = { ok?: boolean; error?: string; conflict?: boolean; preview?: pagos.OneOffChargePreview } | void;
 type Handler = (auth: AuthorizeAdministration, data: FormData) => Promise<OperationResult>;
 type WithFormState = (auth: AuthorizeAdministration, state: undefined, data: FormData) => Promise<OperationResult>;
 
@@ -38,6 +38,9 @@ const date = (name: string, label: string, required = false) => input(name, labe
 const schoolCategory = option("categoryId", "Categoría", "categories");
 const team = option("teamId", "Equipo", "teams", true);
 const recordId = hidden("id");
+const oneOffChargeFields = [option("kind", "Tipo", "oneOffKinds", true), requiredText("name", "Concepto"),
+  input("amount", "Importe por alumno (MXN)", "number", true), option("target", "Destinatarios", "chargeTargets", true),
+  schoolCategory, option("teamId", "Equipo", "teams"), multi("studentIds", "Alumnos", "students"), input("studentId", "Alumno", "hidden")];
 
 type Definition = {
   label: string;
@@ -184,10 +187,10 @@ export const adminActions = {
   deletePlan: remove("Eliminar plan", pagos.deletePlan, [recordId], true),
   setPaymentSchedule: action("Guardar calendario", [number("generationDay", "Día de generación"),
     number("dueDay", "Día de vencimiento")], withForm(pagos.setPaymentSchedule), ownerOnly),
-  generateCharges: action("Generar cuotas", [requiredText("period", "Periodo (AAAA-MM)")], withForm(pagos.generateCharges), ownerOnly),
-  createOneOffCharge: action("Crear cargo puntual", [option("kind", "Tipo", "oneOffKinds", true),
-    requiredText("name", "Concepto"), number("amount", "Importe"), option("target", "Destinatarios", "chargeTargets", true),
-    schoolCategory, option("studentId", "Alumno", "students")], withForm(pagos.createOneOffCharge), ownerOnly),
+  generateCharges: action("Generar mensualidades", [requiredText("period", "Periodo (AAAA-MM)")], withForm(pagos.generateCharges)),
+  previewOneOffCharge: action("Vista previa del cobro", oneOffChargeFields, pagos.previewOneOffCharge),
+  createOneOffCharge: action("Nuevo cobro", [...oneOffChargeFields, input("previewVersion", "Vista previa", "hidden")],
+    withForm(pagos.createOneOffCharge)),
   createDiscount: action("Guardar beca", [input("id", "ID", "hidden"), requiredText("name", "Nombre"),
     option("kind", "Tipo", "discountKinds", true), number("value", "Valor")], withForm(pagos.createDiscount), ownerOnly),
   deleteDiscount: remove("Eliminar beca", pagos.deleteDiscount, [recordId], true),
@@ -311,7 +314,7 @@ export async function runAdminAction(key: string, authorize: AuthorizeAdministra
     if (result.conflict) throw new MobileApiError(409, "ATTENDANCE_CONFLICT", result.error);
     throw invalid(result.error);
   }
-  return { ok: true };
+  return { ok: true, ...(result?.preview ? { preview: result.preview } : {}) };
 }
 
 async function readAdminBody(request: Request): Promise<unknown> {

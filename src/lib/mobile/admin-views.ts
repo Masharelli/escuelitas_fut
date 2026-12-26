@@ -51,9 +51,9 @@ const sections = [
   ["sesiones", "Entrenamientos", "Sesiones y pase de lista"],
   ["partidos", "Partidos", "Convocatoria, marcador y captura en vivo"],
   ["torneos", "Torneos", "Partidos y posiciones"],
-  ["pagos", "Pagos", "Caja y cobros registrados"],
+  ["pagos", "Pagos", "Cobros pendientes y pagos recibidos"],
   ["gastos", "Gastos", "Egresos de la academia"],
-  ["cuotas", "Cuotas y planes", "Calendario de cobro, planes y cargos", true],
+  ["cuotas", "Cuotas y planes", "Planes y calendario de cobro", true],
   ["becas", "Becas", "Descuentos y asignaciones", true],
   ["finanzas", "Finanzas", "Ingresos, egresos y reportes", true],
   ["usuarios", "Personal", "Invitaciones y permisos", true],
@@ -80,7 +80,7 @@ const standardOptions = {
   tournamentFormats: options({ league: "Liga", cup: "Copa", friendly: "Amistoso" }),
   chargeKinds: options(KIND_LABELS),
   oneOffKinds: options({ enrollment: KIND_LABELS.enrollment, event: KIND_LABELS.event, product: KIND_LABELS.product }),
-  chargeTargets: options({ school: "Academia", category: "Categoría", student: "Alumno" }),
+  chargeTargets: options({ students: "Seleccionar alumnos", team: "Un equipo completo", category: "Una categoría", school: "Todos los alumnos activos" }),
   discountKinds: options({ percent: "Porcentaje", fixed: "Importe fijo" }),
   staffRoles: options({ admin: "Administrador", coach: "Entrenador" }),
   expenseKinds: EXPENSE_CATEGORY_OPTIONS,
@@ -361,9 +361,17 @@ export async function getAdminView(scope: Scope, key: string, params: URLSearchP
           ] };
       }
       case "pagos": {
-        const records = await tdb.charges.findMany({ with: { student: true }, orderBy: [desc(charges.createdAt), asc(charges.id)] });
+        const [records, categories, teams, pupils] = await Promise.all([
+          tdb.charges.findMany({ with: { student: true }, orderBy: [desc(charges.createdAt), asc(charges.id)] }),
+          tdb.categories.findMany({ columns: { id: true, name: true }, orderBy: (c) => asc(c.name) }),
+          tdb.teams.findMany({ columns: { id: true, name: true }, orderBy: (t) => asc(t.name) }),
+          tdb.students.findMany({ where: eq(students.status, "active"),
+            columns: { id: true, firstName: true, lastName: true }, orderBy: [asc(students.lastName), asc(students.firstName)] }),
+        ]);
         const filtered = records.filter((bill) => chargeMatches(bill, params));
         return { title: "Pagos", search: true, export: owner, period: params.has("period") ? period : undefined,
+          actions: ["createOneOffCharge", "generateCharges"], fixed: values({ period }),
+          options: { categories: namedOptions(categories), teams: namedOptions(teams), students: studentOptions(pupils) },
           nextOffset: nextOffset(filtered.slice(offset), offset),
           rows: filtered.slice(offset, offset + pageSize).map(chargeRow) };
       }
@@ -378,11 +386,10 @@ export async function getAdminView(scope: Scope, key: string, params: URLSearchP
           })) : [] };
       }
       case "cuotas": {
-        const [plans, base, pupils] = await Promise.all([tdb.plans.findMany({ orderBy: (p) => asc(p.name) }), common(),
-          tdb.students.findMany({ where: eq(students.status, "active"), orderBy: [asc(students.lastName), asc(students.firstName)] })]);
-        return { title: "Cuotas y planes", period, actions: ["createPlan", "setPaymentSchedule", "generateCharges", "createOneOffCharge"],
+        const [plans, base] = await Promise.all([tdb.plans.findMany({ orderBy: (p) => asc(p.name) }), common()]);
+        return { title: "Cuotas y planes", period, actions: ["createPlan", "setPaymentSchedule", "generateCharges"],
           fixed: values({ generationDay: school.paymentGenerationDay, dueDay: school.paymentDueDay, period }),
-          options: { ...base, students: studentOptions(pupils) },
+          options: base,
           rows: [
             { id: "stripe", title: "Cobros en línea",
               subtitle: school.stripeChargesEnabled ? "Stripe conectado" : "Configuración pendiente",

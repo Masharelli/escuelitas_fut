@@ -1,9 +1,10 @@
 import type { AuthorizeAdministration } from "@/lib/administration-auth";
 import { recordActivity } from "@/lib/activity";
 
+import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "@/db";
@@ -15,7 +16,6 @@ import {
   markManualChargePaid,
   cancelPendingCharge,
   pesosToCents,
-  type ChargeKind,
 } from "@/lib/billing";
 import { billingDate, isBillingPeriod } from "@/lib/billing-rules";
 import { generateMonthlyCharges } from "@/lib/recurring-billing";
@@ -139,7 +139,7 @@ export async function generateCharges(authorize: AuthorizeAdministration,
   _prev: FormState,
   formData: FormData
 ): Promise<FormState> {
-  const { membership, session } = await authorize(["owner"]);
+  const { membership, session } = await authorize(ADMIN_ROLES);
   return recordActivity(membership, session.user.name, "Generar cuotas mensuales", formData, async () => {
   const period = String(formData.get("period") ?? "");
   if (!isBillingPeriod(period)) {
@@ -155,27 +155,35 @@ export async function generateCharges(authorize: AuthorizeAdministration,
 
 const oneOffSchema = z.object({
   kind: z.enum(["enrollment", "event", "product"]),
-  name: z.string().min(1, "Escribe el concepto del cobro"),
+  name: z.string().trim().min(1, "Escribe el concepto del cobro"),
   amount: z.string().min(1, "Escribe el monto"),
-  target: z.enum(["school", "category", "student"]),
+  target: z.enum(["school", "category", "team", "student", "students"]),
   categoryId: z.string().nullish(),
+  teamId: z.string().nullish(),
   studentId: z.string().nullish(),
+  studentIds: z.array(z.string().min(1).max(160)).max(300, "Selecciona hasta 300 alumnos por cobro."),
 });
 
-/** Crea un cobro único (inscripción/evento/producto) a un grupo de alumnos. */
-export async function createOneOffCharge(authorize: AuthorizeAdministration,
-  _prev: FormState,
-  formData: FormData
-): Promise<FormState> {
-  const { membership, session } = await authorize(["owner"]);
-  return recordActivity(membership, session.user.name, "Crear cargo autorizado", formData, async () => {
+export type OneOffChargePreview = {
+  version: string;
+  concept: string;
+  audience: string;
+  recipientCount: number;
+  amountCents: number;
+  totalCents: number;
+  studentNames: string[];
+};
+
+async function resolveOneOffCharge(schoolId: string, formData: FormData) {
   const parsed = oneOffSchema.safeParse({
     kind: formData.get("kind"),
     name: formData.get("name"),
     amount: formData.get("amount"),
     target: formData.get("target"),
     categoryId: formData.get("categoryId"),
+    teamId: formData.get("teamId"),
     studentId: formData.get("studentId"),
+    studentIds: formData.getAll("studentIds"),
   });
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
@@ -186,48 +194,79 @@ export async function createOneOffCharge(authorize: AuthorizeAdministration,
     return { error: "Monto inválido" };
   }
 
-  const tdb = tenantDb(membership.schoolId);
+  const { target, categoryId, teamId, studentId, studentIds, name, kind } = parsed.data;
+  const tdb = tenantDb(schoolId);
+  const selected = target === "students" ? [...new Set(studentIds)] :
+    target === "student" ? (studentId ? [studentId] : []) : null;
+  if (selected?.length === 0) return { error: "Elige al menos un alumno." };
+  if (target === "category" && !categoryId) return { error: "Elige una categoría." };
+  if (target === "team" && !teamId) return { error: "Elige un equipo." };
 
-  // Resuelve a qué alumnos se les cobra según el destino.
-  let targets: { id: string }[];
-  if (parsed.data.target === "student") {
-    if (!parsed.data.studentId) return { error: "Elige un alumno" };
-    const student = await tdb.students.findById(parsed.data.studentId);
-    if (!student) return { error: "Alumno inválido" };
-    targets = [{ id: student.id }];
-  } else if (parsed.data.target === "category") {
-    if (!parsed.data.categoryId) return { error: "Elige una categoría" };
-    const cat = await tdb.categories.findById(parsed.data.categoryId);
-    if (!cat) return { error: "Categoría inválida" };
-    targets = await tdb.students.findMany({
-      where: and(eq(students.status, "active"), eq(students.categoryId, cat.id)),
-      columns: { id: true },
-    });
-  } else {
-    targets = await tdb.students.findMany({
-      where: eq(students.status, "active"),
-      columns: { id: true },
-    });
+  const category = target === "category" && categoryId ? await tdb.categories.findById(categoryId) : undefined;
+  if (target === "category" && !category) return { error: "Categoría inválida." };
+  const team = target === "team" && teamId ? await tdb.teams.findById(teamId) : undefined;
+  if (target === "team" && !team) return { error: "Equipo inválido." };
+
+  const targets = await tdb.students.findMany({
+    where: and(eq(students.status, "active"),
+      category ? eq(students.categoryId, category.id) : undefined,
+      team ? eq(students.teamId, team.id) : undefined,
+      selected ? inArray(students.id, selected) : undefined),
+    columns: { id: true, firstName: true, lastName: true },
+    orderBy: [asc(students.lastName), asc(students.firstName), asc(students.id)],
+  });
+  if (selected && targets.length !== selected.length) {
+    return { error: "La selección incluye alumnos que ya no están activos o disponibles en esta escuela." };
   }
   if (targets.length === 0) {
     return { error: "No hay alumnos activos para ese destino" };
   }
 
-  const created = await tdb.charges.insertManyIgnoringDuplicates(
-    targets.map((s) => ({
-      studentId: s.id,
-      planId: null,
-      kind: parsed.data.kind as ChargeKind,
-      description: parsed.data.name,
-      amountCents,
-      periodMonth: null,
-    }))
-  );
-  await notifyChargesCreated(membership.schoolId, created);
+  const targetIds = targets.map(({ id }) => id);
+  const preview: OneOffChargePreview = {
+    version: createHash("sha256").update(JSON.stringify([
+      schoolId, kind, name, amountCents, target, team?.id ?? category?.id ?? null, [...targetIds].sort(),
+    ])).digest("hex"),
+    concept: name,
+    audience: team ? `Equipo: ${team.name}` : category ? category.name : selected ? "Selección de alumnos" : "Todos los alumnos activos",
+    recipientCount: targetIds.length,
+    amountCents,
+    totalCents: amountCents * targetIds.length,
+    studentNames: selected || team ? targets.map(({ firstName, lastName }) => `${firstName} ${lastName}`) : [],
+  };
+  return { targetIds, kind, preview };
+}
 
-  revalidatePath("/admin/pagos");
-  revalidatePath("/admin/finanzas");
-  return { ok: true };
+export async function previewOneOffCharge(authorize: AuthorizeAdministration, formData: FormData) {
+  const { membership } = await authorize(ADMIN_ROLES);
+  const draft = await resolveOneOffCharge(membership.schoolId, formData);
+  if (!draft.preview) return { error: draft.error };
+  return { preview: draft.preview };
+}
+
+/** Crea un cobro único (inscripción/evento/producto) a un grupo de alumnos. */
+export async function createOneOffCharge(authorize: AuthorizeAdministration,
+  _prev: FormState,
+  formData: FormData
+): Promise<FormState> {
+  const { membership, session } = await authorize(ADMIN_ROLES);
+  return recordActivity(membership, session.user.name, "Crear cargo autorizado", formData, async () => {
+    const draft = await resolveOneOffCharge(membership.schoolId, formData);
+    if (!draft.preview) return { error: draft.error };
+    const { version, concept, amountCents } = draft.preview;
+    const confirmedVersion = formData.get("previewVersion");
+    if (confirmedVersion !== null && version !== confirmedVersion) {
+      return { error: "La vista previa ya no coincide con el cobro. Revisa los datos y vuelve a confirmarlo." };
+    }
+
+    const tdb = tenantDb(membership.schoolId);
+    const created = await tdb.charges.insertManyIgnoringDuplicates(draft.targetIds.map((studentId) => ({
+      studentId, planId: null, kind: draft.kind, description: concept, amountCents, periodMonth: null,
+    })));
+    await notifyChargesCreated(membership.schoolId, created);
+    revalidatePath("/admin/pagos");
+    revalidatePath("/admin/finanzas");
+    return { ok: true };
   });
 }
 

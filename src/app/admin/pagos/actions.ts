@@ -73,6 +73,10 @@ export async function createOneOffCharge(_prev: FormState, formData: FormData): 
   return operations.createOneOffCharge(requireInstitutionRole, _prev, formData);
 }
 
+export async function previewOneOffCharge(formData: FormData) {
+  return operations.previewOneOffCharge(requireInstitutionRole, formData);
+}
+
 export async function createDiscount(_prev: FormState, formData: FormData): Promise<FormState> {
   return operations.createDiscount(requireInstitutionRole, _prev, formData);
 }

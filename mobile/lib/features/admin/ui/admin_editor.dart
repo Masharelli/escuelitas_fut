@@ -49,6 +49,7 @@ class _AdminEditorState extends State<AdminEditor> {
   Uint8List? _photo;
   bool _saving = false;
   String? _error;
+  String _studentQuery = '';
 
   @override
   void initState() {
@@ -71,6 +72,7 @@ class _AdminEditorState extends State<AdminEditor> {
 
   bool get _attendance => widget.action == 'saveAttendance';
   bool get _stats => widget.action == 'saveResult';
+  bool get _oneOffCharge => widget.action == 'createOneOffCharge';
   List<AdminRow> get _players =>
       widget.section.rows.where((row) => row.values.isNotEmpty).toList();
 
@@ -149,6 +151,7 @@ class _AdminEditorState extends State<AdminEditor> {
       setState(() => _error = 'Selecciona una imagen.');
       return;
     }
+    if (_oneOffCharge) FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _saving = true;
       _error = null;
@@ -158,6 +161,20 @@ class _AdminEditorState extends State<AdminEditor> {
       payload[entry.key] = entry.value.text.trim();
     }
     try {
+      if (_oneOffCharge) {
+        final preview = await widget.repository.previewOneOffCharge(
+          widget.schoolId,
+          payload,
+        );
+        if (!mounted) return;
+        final confirmed = await _confirmCharge(preview);
+        if (!mounted) return;
+        if (confirmed != true) {
+          setState(() => _saving = false);
+          return;
+        }
+        payload['previewVersion'] = preview.version;
+      }
       await widget.repository.run(
         widget.schoolId,
         widget.action,
@@ -176,6 +193,51 @@ class _AdminEditorState extends State<AdminEditor> {
       });
     }
   }
+
+  Future<bool?> _confirmCharge(OneOffChargePreview preview) => showDialog<bool>(
+    context: context,
+    builder:
+        (dialogContext) => AlertDialog(
+          title: const Text('Vista previa del cobro'),
+          content: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  preview.concept,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                SoftText(preview.audience),
+                const SizedBox(height: 12),
+                Text('Alumnos: ${preview.recipientCount}'),
+                Text(
+                  'Importe por alumno: ${formatMoney(preview.amountCents, 'MXN')}',
+                ),
+                const Divider(),
+                Text(
+                  'Total a cobrar: ${formatMoney(preview.totalCents, 'MXN')}',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                if (preview.studentNames.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  for (final student in preview.studentNames) SoftText(student),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Editar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Confirmar cobro'),
+            ),
+          ],
+        ),
+  );
 
   Future<void> _pickDate(AdminField field) async {
     // Sin esto, el teclado del campo anterior reaparece al cerrar el calendario.
@@ -305,9 +367,17 @@ class _AdminEditorState extends State<AdminEditor> {
                   }),
         );
       case 'select':
-        return _dropdown(field.name, field.label, fieldOptions, field.required);
+        return _dropdown(
+          field.name,
+          field.label,
+          fieldOptions,
+          field.required || (_oneOffCharge && field.name == 'teamId'),
+        );
       case 'multi':
         final picked = _values[field.name] as List<String>;
+        if (_oneOffCharge && field.name == 'studentIds') {
+          return _chargeStudentSelection(fieldOptions, picked);
+        }
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -414,6 +484,79 @@ class _AdminEditorState extends State<AdminEditor> {
           ),
         );
     }
+  }
+
+  Widget _chargeStudentSelection(
+    List<AdminOption> options,
+    List<String> picked,
+  ) {
+    final query = _studentQuery.trim().toLowerCase();
+    final matches =
+        options
+            .where((option) => option.label.toLowerCase().contains(query))
+            .toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          decoration: const InputDecoration(
+            labelText: 'Buscar alumno',
+            prefixIcon: Icon(Icons.search),
+          ),
+          onChanged:
+              _saving ? null : (value) => setState(() => _studentQuery = value),
+          enabled: !_saving,
+        ),
+        const SizedBox(height: 8),
+        SoftText(
+          '${picked.length} ${picked.length == 1 ? 'alumno seleccionado' : 'alumnos seleccionados'}',
+        ),
+        if (matches.isEmpty)
+          SoftText(
+            options.isEmpty ? 'No hay alumnos activos' : 'Sin coincidencias',
+          )
+        else
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 240),
+            child: ListView.builder(
+              shrinkWrap: true,
+              primary: false,
+              padding: EdgeInsets.zero,
+              itemCount: matches.length,
+              itemBuilder: (_, index) {
+                final option = matches[index];
+                return CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(option.label),
+                  value: picked.contains(option.value),
+                  onChanged:
+                      _saving
+                          ? null
+                          : (checked) => setState(() {
+                            if (checked == true) {
+                              picked.add(option.value);
+                            } else {
+                              picked.remove(option.value);
+                            }
+                          }),
+                );
+              },
+            ),
+          ),
+      ],
+    );
+  }
+
+  bool _showField(AdminField field) {
+    if (field.type == 'hidden') return false;
+    if (!_oneOffCharge) return true;
+    return switch (field.name) {
+      'categoryId' => _values['target'] == 'category',
+      'teamId' => _values['target'] == 'team',
+      'studentId' => _values['target'] == 'student',
+      'studentIds' => _values['target'] == 'students',
+      _ => true,
+    };
   }
 
   Widget _photoField(AdminField field) => Center(
@@ -754,7 +897,9 @@ class _AdminEditorState extends State<AdminEditor> {
             : null,
     onPressed: _saving ? null : _save,
     child: Text(
-      _saving
+      _oneOffCharge
+          ? (_saving ? 'Procesando…' : 'Revisar cobro')
+          : _saving
           ? 'Guardando…'
           : widget.form.confirm != null
           ? 'Confirmar'
@@ -821,8 +966,7 @@ class _AdminEditorState extends State<AdminEditor> {
   @override
   Widget build(BuildContext context) {
     if (widget.sheet) return PopScope(canPop: !_saving, child: _sheetBody());
-    final fields =
-        widget.form.fields.where((field) => field.type != 'hidden').toList();
+    final fields = widget.form.fields.where(_showField).toList();
     return PopScope(
       canPop: !_saving,
       child: Scaffold(

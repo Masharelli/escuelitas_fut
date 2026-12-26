@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { and, asc, desc, eq, gte, isNull, lt, or } from "drizzle-orm";
+import type { ReactNode } from "react";
 
 import { charges as chargesTable, categories as categoriesTable, students as studentsTable } from "@/db/schema";
 import { requireInstitutionRole, ADMIN_ROLES } from "@/lib/tenant";
@@ -20,7 +21,7 @@ import { addMonths } from "@/lib/calendar";
 import { PageHeader, EmptyState } from "@/components/ui";
 import { FilterBar } from "@/components/filter-bar";
 import { PortalIcon } from "@/components/portal/portal-icon";
-import { CobroDialog, PaymentMonthField } from "./payment-controls";
+import { PaymentCreationControls, PaymentMonthField } from "./payment-controls";
 import { markChargePaid, cancelCharge } from "./actions";
 
 const CHARGE_GROUPS = {
@@ -33,6 +34,7 @@ const CHARGE_GROUPS = {
 } as const;
 
 type GroupStatus = keyof typeof CHARGE_GROUPS;
+type PaymentStudent = Pick<typeof studentsTable.$inferSelect, "id" | "firstName" | "lastName" | "status">;
 type ListedCharge = Pick<typeof chargesTable.$inferSelect, "id" | "status" | "description" | "amountCents" | "currency" | "dueDate"> & {
   student: { firstName: string; lastName: string };
 };
@@ -56,8 +58,8 @@ export default async function AdminPagosPage({
     searchParams,
     requireInstitutionRole(ADMIN_ROLES),
   ]);
-  if (membership.role !== "owner") return <OperationalPayments schoolId={membership.schoolId} studentId={alumno} />;
-  if (connected) redirect("/admin/cuotas?connected=1#configuracion");
+  const owner = membership.role === "owner";
+  if (owner && connected) redirect("/admin/cuotas?connected=1#configuracion");
 
   const period = isBillingPeriod(mes) ? mes : currentPeriod();
   const start = new Date(`${period}-01T00:00:00`);
@@ -66,17 +68,18 @@ export default async function AdminPagosPage({
   const nextPeriod = monthParam(end);
   const tdb = tenantDb(membership.schoolId);
 
-  const [categories, students, charges] = await Promise.all([
+  const [categories, teams, students, charges] = await Promise.all([
     tdb.categories.findMany({
       columns: { id: true, name: true },
       orderBy: [asc(categoriesTable.name)],
     }),
+    tdb.teams.findMany({ columns: { id: true, name: true }, orderBy: (t) => asc(t.name) }),
     tdb.students.findMany({
-      where: eq(studentsTable.status, "active"),
+      where: owner ? eq(studentsTable.status, "active") : undefined,
       orderBy: [asc(studentsTable.lastName), asc(studentsTable.firstName)],
-      columns: { id: true, firstName: true, lastName: true },
+      columns: { id: true, firstName: true, lastName: true, status: true },
     }),
-    tdb.charges.findMany({
+    owner ? tdb.charges.findMany({
       where: or(
         eq(chargesTable.periodMonth, period),
         and(
@@ -88,8 +91,23 @@ export default async function AdminPagosPage({
       columns: { id: true, kind: true, status: true, description: true, amountCents: true, currency: true, dueDate: true },
       with: { student: { columns: { firstName: true, lastName: true } } },
       orderBy: [desc(chargesTable.createdAt)],
-    }),
+    }) : [],
   ]);
+
+  const creationControls = (
+    <PaymentCreationControls
+      categories={categories.map(({ id, name }) => ({ value: id, label: name }))}
+      teams={teams.map(({ id, name }) => ({ value: id, label: name }))}
+      students={students.filter(({ status }) => status === "active").map(({ id, firstName, lastName }) => ({
+        value: id, label: `${firstName} ${lastName}`,
+      }))}
+      period={period}
+      showMonthLink={owner}
+    />
+  );
+  if (!owner) {
+    return <OperationalPayments schoolId={membership.schoolId} students={students} studentId={alumno} actions={creationControls} />;
+  }
 
   const groups = new Map<GroupStatus, ListedCharge[]>();
   for (const charge of charges) {
@@ -156,19 +174,14 @@ export default async function AdminPagosPage({
             },
           ]} />
         </div>
-        <div>
-          <CobroDialog
-            categories={categories.map(({ id, name }) => ({ value: id, label: name }))}
-            students={students.map(({ id, firstName, lastName }) => ({ value: id, label: `${firstName} ${lastName}` }))}
-          />
-        </div>
+        {creationControls}
       </div>
 
       {groups.size === 0 ? (
         <EmptyState
           icon={<PortalIcon icon="payments" />}
           title={charges.length > 0 ? "No hay cargos con esos filtros" : "No hay cargos en este mes"}
-          description={charges.length > 0 ? "Prueba con otro tipo o estado." : "Las mensualidades aparecen a partir del día programado. También puedes consultar otro mes o crear un cobro único."}
+          description={charges.length > 0 ? "Prueba con otro tipo o estado." : "Puedes consultar otro mes, generar mensualidades o crear un cobro puntual."}
         />
       ) : (
         <div className="space-y-4">
@@ -269,19 +282,20 @@ function StatusBadge({ status }: { status: string }) {
 }
 
 /** La operación consulta cargos por alumno, sin cargar el libro global. */
-async function OperationalPayments({ schoolId, studentId }: { schoolId: string; studentId?: string }) {
+async function OperationalPayments({ schoolId, students, studentId, actions }: {
+  schoolId: string;
+  students: PaymentStudent[];
+  studentId?: string;
+  actions: ReactNode;
+}) {
   const tdb = tenantDb(schoolId);
-  const students = await tdb.students.findMany({
-    columns: { id: true, firstName: true, lastName: true },
-    orderBy: [asc(studentsTable.lastName), asc(studentsTable.firstName)],
-  });
   const selected = students.find((s) => s.id === studentId);
   const charges = selected ? await tdb.charges.findMany({
     where: eq(chargesTable.studentId, selected.id), orderBy: [desc(chargesTable.createdAt)],
   }) : [];
   return (
     <div className="mx-auto w-full max-w-3xl">
-      <PageHeader eyebrow="Operación" title="Registrar pagos" subtitle="Consulta los cargos autorizados por el dueño y registra los pagos de cada alumno." />
+      <PageHeader title="Pagos" subtitle="Crea cobros, consulta el saldo de cada alumno y registra pagos recibidos." action={actions} />
       <form method="get" className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
         <label className="min-w-0 text-sm text-ink-soft">Alumno
           <select name="alumno" required defaultValue={selected?.id ?? ""} className="mt-1 block w-full rounded-xl border border-ink/15 bg-white px-3 py-2.5 text-ink">

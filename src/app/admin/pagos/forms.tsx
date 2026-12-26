@@ -1,11 +1,12 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 
 import {
   createPlan,
   createOneOffCharge,
+  previewOneOffCharge,
   createDiscount,
   generateCharges,
   setPaymentSchedule,
@@ -13,6 +14,7 @@ import {
 } from "./actions";
 import { TextField, SelectField, TextareaField } from "@/components/form/fields";
 import { SubmitButton } from "@/components/submit-button";
+import type { OneOffChargePreview } from "./operations";
 
 function ErrorMsg({ state }: { state: FormState }) {
   if (!state?.error) return null;
@@ -172,7 +174,7 @@ export function BillingScheduleForm({ generationDay, dueDay }: { generationDay: 
   );
 }
 
-export function GenerateChargesForm({ currentPeriod }: { currentPeriod: string }) {
+export function GenerateChargesForm({ currentPeriod, showMonthLink = true }: { currentPeriod: string; showMonthLink?: boolean }) {
   const [state, action] = useActionState<FormState, FormData>(
     generateCharges,
     undefined
@@ -191,165 +193,141 @@ export function GenerateChargesForm({ currentPeriod }: { currentPeriod: string }
       </label>
       {state?.ok && state.period && (
         <p role="status" className="text-sm text-pitch">
-          Cuotas generadas. <Link href={`/admin/pagos?mes=${state.period}`} className="font-semibold underline underline-offset-4">Ver cargos del mes</Link>
+          Mensualidades generadas.
+          {showMonthLink && <> <Link href={`/admin/pagos?mes=${state.period}`} className="font-semibold underline underline-offset-4">Ver cargos del mes</Link></>}
         </p>
       )}
       <ErrorMsg state={state} />
-      <SubmitButton>Generar cuotas del mes</SubmitButton>
+      <SubmitButton>Generar mensualidades</SubmitButton>
     </form>
   );
 }
 
-export function CreateOneOffChargeForm({
-  categories,
-  students,
-}: {
-  categories: Option[];
-  students: Option[];
-}) {
-  const [state, action] = useActionState<FormState, FormData>(
-    createOneOffCharge,
-    undefined
-  );
-  const ref = useRef<HTMLFormElement>(null);
-  const [target, setTarget] = useState("school");
-  useEffect(() => {
-    if (state?.ok) ref.current?.reset();
-  }, [state]);
+export function CreateOneOffChargeForm({ categories, teams, students }: { categories: Option[]; teams: Option[]; students: Option[] }) {
+  const [target, setTarget] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [review, setReview] = useState<{ preview: OneOffChargePreview; values: FormData } | null>(null);
+  const [state, setState] = useState<FormState>();
+  const [pending, startTransition] = useTransition();
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending) return;
+    const form = event.currentTarget;
+    const values = review?.values ?? new FormData(form);
+    setState(undefined);
+    startTransition(async () => {
+      try {
+        if (!review) {
+          const result = await previewOneOffCharge(values);
+          if (result.preview) setReview({ preview: result.preview, values });
+          else setState({ error: result.error });
+          return;
+        }
+        values.set("previewVersion", review.preview.version);
+        const result = await createOneOffCharge(undefined, values);
+        setReview(null);
+        setState(result);
+        if (result?.ok) {
+          form.reset();
+          setTarget("");
+          setSelected([]);
+        }
+      } catch {
+        setState({ error: review ? "No pudimos confirmar el cobro. Revisa Pagos antes de volver a intentarlo." : "No pudimos preparar la vista previa. Inténtalo de nuevo." });
+        setReview(null);
+      }
+    });
+  }
 
   return (
-    <form ref={ref} action={action} className="space-y-3">
-      <SelectField
-        label="Tipo"
-        name="kind"
-        options={[
-          { value: "enrollment", label: "Inscripción" },
-          { value: "event", label: "Evento / torneo" },
-          { value: "product", label: "Producto" },
-        ]}
-        required
-      />
-      <TextField label="Concepto" name="name" placeholder="Ej. Inscripción 2026 / Uniforme" />
-      <TextField label="Monto (MXN)" name="amount" type="number" placeholder="350.00" />
-      <label className="block">
-        <span className="mb-1.5 block text-sm font-medium text-ink">¿A quién se le cobra?</span>
-        <select
-          name="target"
-          value={target}
-          onChange={(e) => setTarget(e.target.value)}
-          className="w-full rounded-xl border border-ink/15 bg-white px-3.5 py-2.5 text-ink shadow-sm outline-none transition focus:border-pitch focus:ring-2 focus:ring-pitch/20"
-        >
-          <option value="school">Todos los alumnos activos</option>
-          <option value="category">Una categoría</option>
-          <option value="student">Un alumno</option>
-        </select>
-      </label>
-      {target === "category" && (
-        <SelectField
-          label="Categoría"
-          name="categoryId"
-          options={categories}
-          placeholder="Elige una categoría"
-          required
-        />
-      )}
-      {target === "student" && <StudentCombobox students={students} />}
+    <form onSubmit={submit} className="space-y-3">
+      <fieldset hidden={review !== null} disabled={pending || review !== null} className="min-w-0 space-y-3">
+        <SelectField label="Tipo" name="kind" options={KIND_OPTIONS.filter(({ value }) => value !== "monthly")} required />
+        <TextField label="Concepto" name="name" placeholder="Ej. Uniforme de torneo" />
+        <TextField label="Importe por alumno (MXN)" name="amount" type="number" step="0.01" placeholder="350.00" />
+        <label className="block">
+          <span className="mb-1.5 block text-sm font-medium text-ink">¿A quién se le cobra?</span>
+          <select name="target" value={target} onChange={(event) => setTarget(event.target.value)} className="md-field" required>
+            <option value="" disabled>Elige los destinatarios</option>
+            <option value="students">Seleccionar alumnos</option>
+            <option value="team">Un equipo completo</option>
+            <option value="category">Una categoría</option>
+            <option value="school">Todos los alumnos activos</option>
+          </select>
+        </label>
+        {target === "category" && <SelectField label="Categoría" name="categoryId" options={categories} placeholder="Elige una categoría" required />}
+        {target === "team" && <SelectField label="Equipo" name="teamId" options={teams} placeholder="Elige un equipo" required />}
+        {target === "students" && <ChargeStudentSelection students={students} selected={selected} onChange={setSelected} />}
+      </fieldset>
+      {review && <ChargePreview preview={review.preview} />}
       <ErrorMsg state={state} />
       {state?.ok && <p role="status" className="text-sm text-pitch">Cobro creado en el mes actual.</p>}
-      <SubmitButton>Crear cobro</SubmitButton>
+      <div className="flex flex-wrap justify-end gap-2">
+        {review && <button type="button" className="md-button md-outlined" disabled={pending} onClick={() => setReview(null)}>Editar</button>}
+        <button type="submit" className="md-button md-filled" disabled={pending}>
+          {pending ? (review ? "Confirmando…" : "Preparando vista previa…") : review ? "Confirmar cobro" : "Revisar cobro"}
+        </button>
+      </div>
     </form>
   );
 }
 
-/** Quita acentos y pasa a minúsculas para comparar nombres. */
-function normalize(s: string) {
-  return s
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase();
-}
+const currencyMXN = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
 
-/**
- * Buscador de alumno con autocompletado (filtra en el cliente). Escala bien a
- * cientos de alumnos; guarda el id elegido en un input oculto `studentId`.
- */
-function StudentCombobox({ students }: { students: Option[] }) {
-  const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<Option | null>(null);
-  const [open, setOpen] = useState(false);
-  const wrapRef = useRef<HTMLDivElement>(null);
-
-  // Limpia cuando el formulario padre hace reset (tras crear el cobro).
-  useEffect(() => {
-    const form = wrapRef.current?.closest("form");
-    if (!form) return;
-    const onReset = () => {
-      setSelected(null);
-      setQuery("");
-      setOpen(false);
-    };
-    form.addEventListener("reset", onReset);
-    return () => form.removeEventListener("reset", onReset);
-  }, []);
-
-  // Cierra el desplegable al hacer clic fuera.
-  useEffect(() => {
-    const onDoc = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
-  }, []);
-
-  const q = normalize(query);
-  const matches = (
-    q ? students.filter((s) => normalize(s.label).includes(q)) : students
-  ).slice(0, 8);
-
+function ChargePreview({ preview }: { preview: OneOffChargePreview }) {
   return (
-    <div ref={wrapRef} className="relative">
-      <span className="mb-1.5 block text-sm font-medium text-ink">Alumno</span>
-      <input type="hidden" name="studentId" value={selected?.value ?? ""} />
-      <input
-        type="text"
-        value={selected ? selected.label : query}
-        onChange={(e) => {
-          setSelected(null);
-          setQuery(e.target.value);
-          setOpen(true);
-        }}
-        onFocus={() => setOpen(true)}
-        autoComplete="off"
-        placeholder={
-          students.length ? "Escribe para buscar…" : "Registra alumnos primero"
-        }
-        className="w-full rounded-xl border border-ink/15 bg-white px-3.5 py-2.5 text-ink shadow-sm outline-none transition focus:border-pitch focus:ring-2 focus:ring-pitch/20"
-      />
-      {open && students.length > 0 && (
-        <ul className="absolute z-10 mt-1 max-h-60 w-full overflow-auto rounded-xl border border-ink/15 bg-white py-1 shadow-lg">
-          {matches.length === 0 ? (
-            <li className="px-3 py-2 text-sm text-ink-soft">Sin coincidencias</li>
-          ) : (
-            matches.map((s) => (
-              <li key={s.value}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelected(s);
-                    setQuery("");
-                    setOpen(false);
-                  }}
-                  className="block w-full px-3 py-2 text-left text-sm text-ink transition hover:bg-pitch/10"
-                >
-                  {s.label}
-                </button>
-              </li>
-            ))
-          )}
+    <section aria-labelledby="charge-preview-heading" className="space-y-3 rounded-2xl border border-primary-container bg-surface-container p-4">
+      <div>
+        <h3 id="charge-preview-heading" className="font-display text-lg font-extrabold">Vista previa del cobro</h3>
+        <p className="font-semibold">{preview.concept}</p>
+        <p className="text-sm text-ink-soft">{preview.audience}</p>
+      </div>
+      <dl className="space-y-2 text-sm">
+        <div className="flex justify-between gap-2"><dt>Alumnos</dt><dd>{preview.recipientCount}</dd></div>
+        <div className="flex justify-between gap-2"><dt>Importe por alumno</dt><dd>{currencyMXN.format(preview.amountCents / 100)}</dd></div>
+        <div className="flex justify-between gap-2 border-t border-outline-variant pt-2 font-bold"><dt>Total a cobrar</dt><dd>{currencyMXN.format(preview.totalCents / 100)}</dd></div>
+      </dl>
+      {preview.studentNames.length > 0 && (
+        <ul aria-label="Alumnos que recibirán el cobro" className="max-h-28 list-inside list-disc overflow-y-auto text-sm text-ink-soft">
+          {preview.studentNames.map((name, index) => <li key={index}>{name}</li>)}
         </ul>
       )}
-    </div>
+    </section>
+  );
+}
+
+function normalize(value: string) {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+function ChargeStudentSelection({ students, selected, onChange }: {
+  students: Option[];
+  selected: string[];
+  onChange: (ids: string[]) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const term = normalize(query.trim());
+  const matches = students.filter(({ label }) => normalize(label).includes(term));
+
+  return (
+    <fieldset className="min-w-0 space-y-2">
+      <legend className="text-sm font-semibold">Alumnos</legend>
+      <label className="block text-sm">
+        Buscar alumno
+        <input type="search" className="md-field mt-1" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Escribe un nombre" />
+      </label>
+      <p role="status" className="text-sm text-ink-soft">{selected.length} {selected.length === 1 ? "alumno seleccionado" : "alumnos seleccionados"}</p>
+      <div className="max-h-48 overflow-y-auto rounded-xl border border-outline-variant bg-surface">
+        {matches.length === 0 && <p className="px-3 py-2 text-sm text-ink-soft">{students.length ? "Sin coincidencias" : "No hay alumnos activos"}</p>}
+        {matches.map(({ value, label }) => <label key={value} className="flex min-h-11 cursor-pointer items-center gap-3 px-3 hover:bg-surface-container">
+          <input type="checkbox" className="size-4 accent-pitch" checked={selected.includes(value)} onChange={(event) =>
+            onChange(event.target.checked ? [...selected, value] : selected.filter((id) => id !== value))}
+          />
+          <span>{label}</span>
+        </label>)}
+      </div>
+      {selected.map((id) => <input key={id} type="hidden" name="studentIds" value={id} />)}
+    </fieldset>
   );
 }
