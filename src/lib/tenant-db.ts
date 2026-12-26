@@ -270,7 +270,8 @@ export function tenantDb(schoolId: string) {
         >[]
       ) => {
         await db.transaction(async (tx) => {
-          const event = await tx.query.leagueMatches.findFirst({ where: and(eq(leagueMatches.id, matchId), eq(leagueMatches.schoolId, schoolId)) });
+          const [event] = await tx.select({ homeTeamId: leagueMatches.homeTeamId, awayTeamId: leagueMatches.awayTeamId })
+            .from(leagueMatches).where(rowIn(leagueMatches, matchId, schoolId)).for("update");
           if (!event) throw new Error("Partido no encontrado");
           if (rows.length) {
             const players = await tx.query.rosterPlayers.findMany({

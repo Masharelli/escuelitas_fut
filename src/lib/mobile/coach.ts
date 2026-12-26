@@ -19,6 +19,7 @@ import { getMobileNoticeScope } from "@/lib/mobile/family-portal";
 import { formatStartsAtLocal, parseStrictCalendarDate } from "@/lib/mobile/family-agenda";
 import { MobileApiError, mobileJson, mobileNoContent, parseJsonBody, withMobileRoute } from "@/lib/mobile/http";
 import { requireMobileActor } from "@/lib/mobile/sessions";
+import { requireMobileModule } from "@/lib/mobile/module-access";
 import { markAllNotificationsRead } from "@/lib/notifications";
 import { hasCoachAccess } from "@/lib/tenant";
 import { tenantDb } from "@/lib/tenant-db";
@@ -87,6 +88,7 @@ export function coachRoute<T extends Path>(
     if (!member || member.school.kind !== "academy" || !hasCoachAccess(member)) {
       throw new MobileApiError(403, "COACH_ACCESS_REQUIRED", "Ya no tienes acceso a entrenadores en esta escuela.");
     }
+    requireMobileModule("coach", params.schoolId);
     return handle(request, params, new CoachScope(params.schoolId, actor.userId, actor.displayName));
   });
 }

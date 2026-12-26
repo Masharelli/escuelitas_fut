@@ -52,7 +52,8 @@ Propuestas relativas a `/api/mobile/v1`. Ampliar OpenAPI al iniciar cada entrega
 | M6 | `/family/charges/{id}/checkout`, `/family/charges/{id}/status`, `/family/children/{id}/autopay` | Hijo vinculado, escuela, importe y cuenta de cobro correctos. Procesar retornos una sola vez. |
 | M7a | `/schools/{id}/students`, `/schools/{id}/teams`, `/schools/{id}/tournaments`, `/matches/{id}/events` | Privilegios por acción. Para eventos usar `getMatchForScorekeeper` y revalidar tras reasignación. |
 | M7b, M7c | Bajo `/schools/{id}` añadir gastos, caja, planes, becas, informes, configuración, personal e historial. | Proteger operaciones de dueño y registrar actividad. La exportación web en `src/app/admin/finanzas/export/route.ts` depende de la sesión web. Compartir su servicio con la API. |
-| M8 | Bajo `/schools/{id}/league` añadir equipos, temporadas, partidos e inscripciones. | Comprobar tipo de organización, rol y pertenencia de temporada y equipos. |
+| M8 | `/schools/{id}/league/sections/{section}` y `/schools/{id}/league/actions/{action}` | Equipos, plantillas, temporadas, partidos e inscripciones con alcance por liga. La cuota y la generación de cargos requieren rol de dueño. |
+| M9 | `/me/deletion-requests` y página web `/cuenta/eliminar` | Verificar identidad, preservar la dirección de cada organización y revocar sesiones. |
 
 ## Escenario reproducible para pruebas
 

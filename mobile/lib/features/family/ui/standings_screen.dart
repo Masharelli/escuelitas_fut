@@ -42,51 +42,109 @@ class StandingsScreen extends StatelessWidget {
               SectionTitle(competition.name),
               SoftText(competition.formatLabel),
               const SizedBox(height: 8),
-              for (final (index, row) in competition.rows.indexed)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Panel(
-                    color:
-                        row.isOurs
-                            ? EscuelitasColors.primaryContainer
-                            : EscuelitasColors.surface,
-                    child: MergeSemantics(
-                      child: Row(
-                        children: <Widget>[
-                          SizedBox(
-                            width: 34,
-                            child: Text(
-                              '${index + 1}.',
-                              style: EscuelitasTheme.display(fontSize: 17),
-                            ),
-                          ),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: <Widget>[
-                                Text(
-                                  row.teamName,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                SoftText(
-                                  '${row.won} G · ${row.drawn} E · ${row.lost} P · Dif. ${row.goalDifference}',
-                                ),
-                              ],
-                            ),
-                          ),
-                          Text(
-                            '${row.points} pts',
-                            style: EscuelitasTheme.display(fontSize: 17),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
+              _StandingsTable(competition.rows),
             ],
           ],
+    );
+  }
+}
+
+class _StandingsTable extends StatelessWidget {
+  const _StandingsTable(this.rows);
+
+  final List<StandingRow> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    // Con texto ampliado las columnas no caben: G, E y P bajan al renglón.
+    final wide = MediaQuery.textScalerOf(context).scale(10) <= 12;
+    const soft = TextStyle(
+      color: EscuelitasColors.inkSoft,
+      fontSize: 13,
+      fontWeight: FontWeight.w600,
+    );
+    Widget cell(String text, {double width = 30, TextStyle? style}) => SizedBox(
+      width: MediaQuery.textScalerOf(context).scale(width),
+      child: Text(text, textAlign: TextAlign.end, style: style),
+    );
+    Widget line({
+      required String position,
+      required Widget team,
+      required List<Widget> cells,
+      Color? color,
+    }) => Container(
+      color: color,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+      child: Row(
+        children: <Widget>[
+          SizedBox(
+            width: MediaQuery.textScalerOf(context).scale(24),
+            child: Text(position, style: soft),
+          ),
+          Expanded(child: team),
+          ...cells,
+        ],
+      ),
+    );
+
+    return PanelGroup(
+      children: <Widget>[
+        ExcludeSemantics(
+          child: line(
+            position: '',
+            team: const Text('Equipo', style: soft),
+            cells: <Widget>[
+              if (wide)
+                for (final label in <String>['G', 'E', 'P'])
+                  cell(label, width: 24, style: soft),
+              cell('Dif.', width: 36, style: soft),
+              cell('Pts.', width: 36, style: soft),
+            ],
+          ),
+        ),
+        for (final (index, row) in rows.indexed)
+          Semantics(
+            label:
+                '${index + 1}. ${row.teamName}${row.isOurs ? ', tu equipo' : ''}. '
+                '${row.points} puntos. ${row.won} ganados, ${row.drawn} empatados, '
+                '${row.lost} perdidos. Diferencia ${row.goalDifference}.',
+            excludeSemantics: true,
+            child: line(
+              color: row.isOurs ? EscuelitasColors.primaryContainer : null,
+              position: '${index + 1}',
+              team: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    row.teamName,
+                    style: TextStyle(
+                      fontWeight:
+                          row.isOurs ? FontWeight.w700 : FontWeight.w500,
+                    ),
+                  ),
+                  if (!wide)
+                    SoftText('${row.won} G · ${row.drawn} E · ${row.lost} P'),
+                ],
+              ),
+              cells: <Widget>[
+                if (wide)
+                  for (final value in <int>[row.won, row.drawn, row.lost])
+                    cell('$value', width: 24),
+                cell(
+                  row.goalDifference > 0
+                      ? '+${row.goalDifference}'
+                      : '${row.goalDifference}',
+                  width: 36,
+                ),
+                cell(
+                  '${row.points}',
+                  width: 36,
+                  style: EscuelitasTheme.display(fontSize: 17),
+                ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 }

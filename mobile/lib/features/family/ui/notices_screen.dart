@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/session_controller.dart';
+import '../../../app/theme.dart';
 import '../../../shared/format.dart';
 import '../../../shared/widgets/panel.dart';
 import '../../../shared/widgets/state_views.dart';
@@ -47,41 +48,63 @@ class NoticesScreen extends StatelessWidget {
                 description:
                     'Aquí llegarán las cuotas nuevas, los pagos recibidos y los avisos de la escuela.',
               ),
-            for (final notice in notices.items)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: _NoticeCard(notice: notice),
+            if (notices.items.isNotEmpty)
+              PanelGroup(
+                children: <Widget>[
+                  for (final notice in notices.items)
+                    _NoticeRow(notice: notice),
+                ],
               ),
           ],
     );
   }
 }
 
-class _NoticeCard extends StatelessWidget {
-  const _NoticeCard({required this.notice});
+class _NoticeRow extends StatelessWidget {
+  const _NoticeRow({required this.notice});
 
   final FamilyNotice notice;
 
   @override
   Widget build(BuildContext context) {
     final path = appPathForLink(notice.link);
-    return Panel(
+    return PanelRow(
       onTap: path == null ? null : () => context.go(path),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
         children: <Widget>[
-          if (!notice.read) ...<Widget>[
-            const Tag('Nuevo', tone: TagTone.warning),
-            const SizedBox(height: 6),
-          ],
-          Text(
-            notice.title,
-            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                if (!notice.read) ...<Widget>[
+                  const Tag('Nuevo', tone: TagTone.warning),
+                  const SizedBox(height: 6),
+                ],
+                Text(
+                  notice.title,
+                  style: TextStyle(
+                    fontWeight: notice.read ? FontWeight.w600 : FontWeight.w700,
+                    fontSize: 16,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                SoftText(notice.body),
+                const SizedBox(height: 6),
+                Text(
+                  formatTimeAgo(notice.createdAt),
+                  style: const TextStyle(
+                    color: EscuelitasColors.inkSoft,
+                    fontSize: 12.5,
+                  ),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 2),
-          SoftText(notice.body),
-          const SizedBox(height: 4),
-          SoftText(formatTimeAgo(notice.createdAt)),
+          if (path != null)
+            const Icon(
+              Icons.chevron_right_rounded,
+              color: EscuelitasColors.inkSoft,
+            ),
         ],
       ),
     );

@@ -38,6 +38,7 @@ export type MobileAgendaEvent = {
   requiredUniform: string | null;
   status: "scheduled" | "played" | "canceled" | "postponed";
   score: { ours: number; opponent: number } | null;
+  canCapture?: boolean;
   children: MobileAgendaChildEntry[];
 };
 
@@ -394,6 +395,7 @@ export async function listMobileFamilyAgenda(
         event.opponentScore !== null
           ? { ours: event.ourScore, opponent: event.opponentScore }
           : null,
+      ...(event.kind === "match" && event.scorekeeperUserId === userId ? { canCapture: true } : {}),
       children: eventChildren,
     });
   }

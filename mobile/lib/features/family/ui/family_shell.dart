@@ -2,25 +2,36 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/session_controller.dart';
-import '../../../app/theme.dart';
 import '../../../shared/widgets/portal_header.dart';
 import '../data/family_portal_repository.dart';
 
-const List<({String path, String label, IconData icon})> _tabs =
-    <({String path, String label, IconData icon})>[
-      (path: '/padres', label: 'Inicio', icon: Icons.home_outlined),
-      (
-        path: '/padres/hijos',
-        label: 'Mis hijos',
-        icon: Icons.family_restroom_outlined,
-      ),
-      (
-        path: '/padres/agenda',
-        label: 'Agenda',
-        icon: Icons.calendar_month_outlined,
-      ),
-      (path: '/padres/pagos', label: 'Pagos', icon: Icons.payments_outlined),
-    ];
+const List<({String path, String label, IconData icon, IconData active})>
+_tabs = <({String path, String label, IconData icon, IconData active})>[
+  (
+    path: '/padres',
+    label: 'Inicio',
+    icon: Icons.home_outlined,
+    active: Icons.home_rounded,
+  ),
+  (
+    path: '/padres/hijos',
+    label: 'Mis hijos',
+    icon: Icons.people_outline_rounded,
+    active: Icons.people_rounded,
+  ),
+  (
+    path: '/padres/agenda',
+    label: 'Agenda',
+    icon: Icons.calendar_month_outlined,
+    active: Icons.calendar_month_rounded,
+  ),
+  (
+    path: '/padres/pagos',
+    label: 'Pagos',
+    icon: Icons.payments_outlined,
+    active: Icons.payments_rounded,
+  ),
+];
 
 /// Encabezado, campana de avisos y navegación inferior del portal de padres.
 class FamilyShell extends StatefulWidget {
@@ -99,15 +110,12 @@ class _FamilyShellState extends State<FamilyShell> {
               session: widget.session,
               unreadNotices: _unread,
               onOpenNotices: () => context.go('/padres/avisos'),
-              onOpenInvitation: () => context.push('/invitacion'),
             ),
             Expanded(child: widget.child),
           ],
         ),
       ),
       bottomNavigationBar: NavigationBar(
-        backgroundColor: EscuelitasColors.surface,
-        indicatorColor: EscuelitasColors.primaryContainer,
         selectedIndex: selected < 0 ? 0 : selected,
         onDestinationSelected: (index) => context.go(_tabs[index].path),
         destinations: <Widget>[
@@ -115,6 +123,7 @@ class _FamilyShellState extends State<FamilyShell> {
             NavigationDestination(
               key: Key('tab-${tab.path}'),
               icon: Icon(tab.icon),
+              selectedIcon: Icon(tab.active),
               label: tab.label,
             ),
         ],

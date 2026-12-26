@@ -113,18 +113,20 @@ La [validación local de M5](../qa/mobile/m5-piloto.md) documenta los casos que 
 
 ### M7 · Administración y dirección de academias
 
-- [ ] **M7a**. Alumnos, fotos, categorías, equipos, invitaciones de tutores, calendario, entrenamientos, partidos, torneos y designación de estadístico. Reutilizar M4. Añadir captura en vivo para el tutor designado o el personal autorizado en ese partido, con eventos, corrección y cierre único mediante `match-events.ts`.
-- [ ] **M7b**. Pagos manuales y correcciones, gastos, recordatorios compartibles por WhatsApp, cuotas, becas, cargos, finanzas, reportes y exportación autorizada. Reutilizar `billing.ts`, `billing-rules.ts`, `finance.ts` y `recurring-billing.ts`. Restringir por acción. Eliminar temporales de exportación tras compartir.
+- [x] **M7a**. Alumnos, fotos, categorías, equipos, invitaciones de tutores, calendario, entrenamientos, partidos, torneos y designación de estadístico. Reutilizar M4. Añadir captura en vivo para el tutor designado o el personal autorizado en ese partido, con eventos, corrección y cierre único mediante `match-events.ts`.
+- [x] **M7b**. Pagos manuales y correcciones, gastos, recordatorios compartibles por WhatsApp, cuotas, becas, cargos, finanzas, reportes y exportación autorizada. Reutilizar `billing.ts`, `billing-rules.ts`, `finance.ts` y `recurring-billing.ts`. Restringir por acción. Eliminar temporales de exportación tras compartir.
 - [ ] **M7c**. Perfil, personal, permisos, historial y estado de suscripción. Conservar auditoría con `activity.ts`. Validar estados pendiente, prueba, activo, inactivo y organización existente. Completar pruebas H–I y comparar cifras con la web.
 
 ### M8 · Ligas y cierre de cobertura
 
-- [ ] Detectar `kind=league` en accesos existentes. Adaptar equipos, plantillas, temporadas, inscripciones, calendario, marcadores, estadísticas, posiciones y cobros de liga según permisos. Usar `league.ts`, `league-billing.ts`, `league-public.ts` y `sports.ts`. Mantener los enlaces públicos compartibles.
+- [x] Detectar `kind=league` en accesos existentes. Adaptar equipos, plantillas, temporadas, inscripciones, calendario, marcadores, estadísticas, posiciones y registro manual de cobros según permisos. Mantener los enlaces públicos compartibles.
 - [ ] Probar al menos dos deportes con criterios de clasificación distintos, separar los cargos de alumnos de los de liga y completar J. Conciliar toda la matriz con el repositorio actualizado.
 
 ### M9 · Preparar distribución y recuperación
 
 Aplicar estos controles al piloto y repetirlos al cierre.
+
+El [procedimiento de distribución](DISTRIBUCION.md) reúne la configuración del entorno, el inventario de datos y la compilación por plataforma.
 
 - [ ] Privacidad y soporte accesibles, declaración de datos de SDK, clasificación por edad, revisión de tratamiento de datos de menores y permisos mínimos. Si se permite crear cuentas, ofrecer eliminación desde la app y recurso web para solicitarla. Definir verificación, traspaso del único dueño, retención justificada, borrado y revocación con datos de prueba. Revisar [Apple 5.1.1](https://developer.apple.com/app-store/review/guidelines/#privacy) y [Google Play](https://support.google.com/googleplay/android-developer/answer/13327111?hl=es).
 - [ ] Confirmar dominio HTTPS, identificadores de app, versiones mínimas compatibles, certificados, cuentas de tiendas, iconos, capturas en español, notas y cuentas sintéticas de revisión. Verificar requisitos vigentes antes de subir.

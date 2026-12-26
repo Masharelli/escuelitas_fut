@@ -34,7 +34,7 @@ class EscuelitasTheme {
     FontWeight fontWeight = FontWeight.w800,
     Color color = EscuelitasColors.ink,
     double height = 1.15,
-    double letterSpacing = -0.5,
+    double letterSpacing = -0.3,
     bool tabularFigures = false,
   }) {
     return TextStyle(
@@ -82,12 +82,75 @@ class EscuelitasTheme {
       colorScheme: colorScheme,
       scaffoldBackgroundColor: EscuelitasColors.chalk,
       fontFamily: bodyFont,
+      // Inter ya viene espaciada; el tracking de Material la abre de más.
+      textTheme: const TextTheme(
+        bodyLarge: TextStyle(letterSpacing: 0),
+        bodyMedium: TextStyle(letterSpacing: 0),
+        bodySmall: TextStyle(letterSpacing: 0),
+        titleMedium: TextStyle(letterSpacing: 0),
+        titleSmall: TextStyle(letterSpacing: 0),
+        labelLarge: TextStyle(letterSpacing: 0),
+        labelMedium: TextStyle(letterSpacing: 0),
+        labelSmall: TextStyle(letterSpacing: 0),
+      ),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: EscuelitasColors.surface,
+        indicatorColor: EscuelitasColors.primaryContainer,
+        height: 68,
+        labelTextStyle: WidgetStateProperty.resolveWith(
+          (states) => TextStyle(
+            fontFamily: bodyFont,
+            fontSize: 12,
+            fontWeight:
+                states.contains(WidgetState.selected)
+                    ? FontWeight.w700
+                    : FontWeight.w500,
+            color:
+                states.contains(WidgetState.selected)
+                    ? EscuelitasColors.pitch
+                    : EscuelitasColors.inkSoft,
+          ),
+        ),
+        iconTheme: WidgetStateProperty.resolveWith(
+          (states) => IconThemeData(
+            color:
+                states.contains(WidgetState.selected)
+                    ? EscuelitasColors.pitch
+                    : EscuelitasColors.inkSoft,
+          ),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: EscuelitasColors.pitch,
+          minimumSize: const Size(48, 48),
+          textStyle: const TextStyle(
+            fontFamily: bodyFont,
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: EscuelitasColors.surface,
+        showDragHandle: true,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        ),
+      ),
       appBarTheme: const AppBarTheme(
         backgroundColor: EscuelitasColors.chalk,
         foregroundColor: EscuelitasColors.ink,
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
+        titleTextStyle: TextStyle(
+          fontFamily: displayFont,
+          fontSize: 20,
+          fontWeight: FontWeight.w800,
+          color: EscuelitasColors.ink,
+          letterSpacing: -0.3,
+        ),
       ),
       cardTheme: CardTheme(
         color: EscuelitasColors.surface,

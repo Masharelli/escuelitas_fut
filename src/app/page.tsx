@@ -90,7 +90,11 @@ export default async function HomePage() {
           <footer className={styles.footer}>
             <span className="font-display font-bold">Escuelitas Fut</span>
             <span>Para quienes hacen equipo, dentro y fuera de la cancha.</span>
-            <Link href="/login">Iniciar sesión <span aria-hidden="true">↗</span></Link>
+            <nav aria-label="Cuenta y ayuda" className="flex flex-wrap gap-x-4 gap-y-2">
+              <Link href="/login">Iniciar sesión <span aria-hidden="true">↗</span></Link>
+              <Link href="/privacidad">Privacidad</Link>
+              <Link href="/soporte">Soporte</Link>
+            </nav>
           </footer>
         </div>
       </div>

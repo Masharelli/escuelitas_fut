@@ -100,7 +100,7 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      await tap(find.byKey(const Key('portal-switcher-button')));
+      await tap(find.byKey(const Key('context-switcher-button')));
       await tap(find.byKey(const Key('portal-option-coach')));
       expect(find.text('Mis equipos'), findsOneWidget);
       expect(find.text('Sub-12 Halcones'), findsNothing);
@@ -157,7 +157,7 @@ void main() {
       expect(find.text('Aviso enviado'), findsOneWidget);
       await tap(find.byType(BackButton));
       await tester.pumpAndSettle();
-      await tap(find.byKey(const Key('portal-switcher-button')));
+      await tap(find.byKey(const Key('context-switcher-button')));
       await tap(find.byKey(const Key('portal-option-family')));
 
       final notices = await family.fetchNotices(schoolId);

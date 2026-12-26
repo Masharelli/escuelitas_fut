@@ -10,24 +10,33 @@ import '../data/family_portal_repository.dart';
 import 'child_avatar.dart';
 import 'family_data_view.dart';
 
-List<Widget> childCards(
+Widget childList(
   BuildContext context,
   List<ChildSummary> children,
   FamilyPortalRepository repository,
 ) {
-  return <Widget>[
-    for (final child in children)
-      Padding(
-        padding: const EdgeInsets.only(bottom: 10),
-        child: Panel(
+  return PanelGroup(
+    children: <Widget>[
+      for (final child in children)
+        PanelRow(
           key: Key('child-card-${child.id}'),
           onTap:
               () =>
                   context.go('/padres/hijos/${Uri.encodeComponent(child.id)}'),
-          child: _ChildHeading(child: child, repository: repository),
+          child: Row(
+            children: <Widget>[
+              Expanded(
+                child: _ChildHeading(child: child, repository: repository),
+              ),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: EscuelitasColors.inkSoft,
+              ),
+            ],
+          ),
         ),
-      ),
-  ];
+    ],
+  );
 }
 
 class ChildrenScreen extends StatelessWidget {
@@ -49,8 +58,9 @@ class ChildrenScreen extends StatelessWidget {
           (context, home) => <Widget>[
             const ScreenTitle('Mis hijos'),
             const SizedBox(height: 14),
-            ...childCards(context, home.children, repository),
-            const SizedBox(height: 4),
+            if (home.children.isNotEmpty)
+              childList(context, home.children, repository),
+            const SizedBox(height: 16),
             OutlinedButton.icon(
               key: const Key('add-child-button'),
               onPressed: () => context.go('/invitacion'),
@@ -82,32 +92,76 @@ class ChildDetailScreen extends StatelessWidget {
       builder: (context, child) {
         final stats = child.stats;
         return <Widget>[
-          ScreenTitle(
-            child.summary.fullName,
-            backTo: () => context.go('/padres/hijos'),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              style: TextButton.styleFrom(padding: EdgeInsets.zero),
+              onPressed: () => context.go('/padres/hijos'),
+              icon: const Icon(Icons.arrow_back_rounded, size: 20),
+              label: const Text('Mis hijos'),
+            ),
           ),
-          const SizedBox(height: 14),
-          Panel(
-            child: _ChildHeading(child: child.summary, repository: repository),
+          const SizedBox(height: 4),
+          _ChildHeading(
+            child: child.summary,
+            repository: repository,
+            large: true,
           ),
           const SectionTitle('Estadísticas'),
           Panel(
-            child: Wrap(
-              spacing: 18,
-              runSpacing: 14,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                _Stat('Partidos', '${stats['matchesPlayed']}'),
-                _Stat('Goles', '${stats['goals']}'),
-                _Stat('Asistencias', '${stats['assists']}'),
-                _Stat('Minutos', '${stats['minutesPlayed']}'),
-                _Stat('Amarillas', '${stats['yellowCards']}'),
-                _Stat('Rojas', '${stats['redCards']}'),
-                _Stat(
-                  'Entrenamientos',
-                  '${stats['sessionsPresent']}/${stats['sessionsTotal']}',
-                ),
-                _Stat('Asistencia', '${stats['attendanceRate']}%'),
+                _StatRow(<(String, String)>[
+                  ('Goles', '${stats['goals']}'),
+                  ('Pases de gol', '${stats['assists']}'),
+                  ('Partidos', '${stats['matchesPlayed']}'),
+                ], fontSize: 32),
+                const SizedBox(height: 18),
+                _StatRow(<(String, String)>[
+                  ('Minutos', '${stats['minutesPlayed']}'),
+                  ('Amarillas', '${stats['yellowCards']}'),
+                  ('Rojas', '${stats['redCards']}'),
+                ]),
               ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Panel(
+            child: MergeSemantics(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      const Expanded(
+                        child: Text(
+                          'Asistencia a entrenamientos',
+                          style: TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      Text(
+                        '${stats['attendanceRate']}%',
+                        style: EscuelitasTheme.display(fontSize: 19),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  ExcludeSemantics(
+                    child: LinearProgressIndicator(
+                      value: (stats['attendanceRate'] ?? 0) / 100,
+                      minHeight: 8,
+                      borderRadius: BorderRadius.circular(4),
+                      color: EscuelitasColors.pitch,
+                      backgroundColor: EscuelitasColors.chalkDeep,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SoftText(
+                    'Asistió a ${stats['sessionsPresent']} de ${stats['sessionsTotal']}',
+                  ),
+                ],
+              ),
             ),
           ),
           if (child.scholarships.isNotEmpty) ...<Widget>[
@@ -143,49 +197,67 @@ class ChildDetailScreen extends StatelessWidget {
     if (present.isEmpty) return const <Widget>[];
     return <Widget>[
       SectionTitle(title),
-      Panel(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            for (final (label, value) in present)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 5),
-                child: MergeSemantics(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[SoftText(label), Text(value!)],
-                  ),
+      PanelGroup(
+        children: <Widget>[
+          for (final (label, value) in present)
+            PanelRow(
+              child: MergeSemantics(
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  spacing: 16,
+                  children: <Widget>[
+                    SoftText(label),
+                    Text(
+                      value!,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ],
                 ),
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     ];
   }
 }
 
 class _ChildHeading extends StatelessWidget {
-  const _ChildHeading({required this.child, required this.repository});
+  const _ChildHeading({
+    required this.child,
+    required this.repository,
+    this.large = false,
+  });
 
   final ChildSummary child;
   final FamilyPortalRepository repository;
+
+  /// Encabezado de la ficha: foto grande y nombre como título de pantalla.
+  final bool large;
 
   @override
   Widget build(BuildContext context) {
     return Row(
       children: <Widget>[
-        ChildAvatar(child: child, repository: repository),
-        const SizedBox(width: 14),
+        ChildAvatar(
+          child: child,
+          repository: repository,
+          size: large ? 84 : 52,
+        ),
+        SizedBox(width: large ? 18 : 14),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Text(
-                child.fullName,
-                style: EscuelitasTheme.display(fontSize: 18),
+              Semantics(
+                header: large,
+                child: Text(
+                  child.fullName,
+                  style: EscuelitasTheme.display(fontSize: large ? 26 : 17),
+                ),
               ),
+              const SizedBox(height: 2),
               SoftText(child.schoolName),
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
               Wrap(
                 spacing: 6,
                 runSpacing: 6,
@@ -202,21 +274,33 @@ class _ChildHeading extends StatelessWidget {
   }
 }
 
-class _Stat extends StatelessWidget {
-  const _Stat(this.label, this.value);
+class _StatRow extends StatelessWidget {
+  const _StatRow(this.stats, {this.fontSize = 20});
 
-  final String label;
-  final String value;
+  final List<(String, String)> stats;
+  final double fontSize;
 
   @override
   Widget build(BuildContext context) {
-    return MergeSemantics(
-      child: Column(
-        children: <Widget>[
-          Text(value, style: EscuelitasTheme.display(fontSize: 20)),
-          SoftText(label),
-        ],
-      ),
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        for (final (label, value) in stats)
+          Expanded(
+            child: MergeSemantics(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    value,
+                    style: EscuelitasTheme.display(fontSize: fontSize),
+                  ),
+                  SoftText(label),
+                ],
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

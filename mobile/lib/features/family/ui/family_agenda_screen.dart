@@ -17,6 +17,7 @@ class FamilyAgendaScreen extends StatefulWidget {
     required this.session,
     required this.repository,
     this.initialDate,
+    this.liveCaptureEnabled = false,
   });
 
   final SessionController session;
@@ -24,6 +25,7 @@ class FamilyAgendaScreen extends StatefulWidget {
 
   /// Fecha `YYYY-MM-DD` a mostrar al abrir desde Inicio.
   final String? initialDate;
+  final bool liveCaptureEnabled;
 
   @override
   State<FamilyAgendaScreen> createState() => _FamilyAgendaScreenState();
@@ -148,6 +150,12 @@ class _FamilyAgendaScreenState extends State<FamilyAgendaScreen>
                     showSchoolTag
                         ? _viewModel.schoolNameFor(event.schoolId)
                         : null,
+                onCapture:
+                    widget.liveCaptureEnabled && event.canCapture
+                        ? () => context.push(
+                          '/padres/en-vivo/${Uri.encodeComponent(event.id)}',
+                        )
+                        : null,
                 isSubmittingCallup: _viewModel.isSubmittingCallup,
                 onRespond: (child, decision) {
                   _viewModel.respondToCallup(
@@ -264,94 +272,81 @@ class _AgendaHeaderBlock extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Row(
-          children: <Widget>[
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+        SizedBox(
+          width: double.infinity,
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: <Widget>[
+              Semantics(
+                header: true,
+                child: Text(
+                  'Agenda',
+                  style: EscuelitasTheme.display(fontSize: 28),
+                ),
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
-                  Text('Agenda', style: EscuelitasTheme.display(fontSize: 28)),
-                  const SizedBox(height: 3),
-                  const Text(
-                    'Partidos y entrenamientos en hora de la escuela (CDMX).',
-                    style: TextStyle(
-                      color: EscuelitasColors.inkSoft,
-                      fontSize: 13.5,
-                    ),
+                  TextButton.icon(
+                    key: const Key('standings-button'),
+                    onPressed: () => context.go('/padres/agenda/posiciones'),
+                    icon: const Icon(Icons.emoji_events_outlined, size: 20),
+                    label: const Text('Posiciones'),
+                  ),
+                  IconButton(
+                    key: const Key('agenda-refresh-button'),
+                    tooltip: 'Actualizar agenda',
+                    onPressed: isRefreshing ? null : onRefresh,
+                    icon:
+                        isRefreshing
+                            ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.2,
+                                color: EscuelitasColors.pitch,
+                              ),
+                            )
+                            : const Icon(
+                              Icons.refresh_rounded,
+                              color: EscuelitasColors.pitch,
+                            ),
                   ),
                 ],
               ),
-            ),
-            IconButton(
-              key: const Key('standings-button'),
-              tooltip: 'Tabla de posiciones',
-              onPressed: () => context.go('/padres/agenda/posiciones'),
-              icon: const Icon(
-                Icons.emoji_events_outlined,
-                color: EscuelitasColors.pitch,
-              ),
-            ),
-            IconButton(
-              key: const Key('agenda-refresh-button'),
-              tooltip: 'Actualizar agenda',
-              onPressed: isRefreshing ? null : onRefresh,
-              icon:
-                  isRefreshing
-                      ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2.2,
-                          color: EscuelitasColors.pitch,
-                        ),
-                      )
-                      : const Icon(
-                        Icons.refresh_rounded,
-                        color: EscuelitasColors.pitch,
-                      ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          decoration: BoxDecoration(
-            color: EscuelitasColors.surface,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: EscuelitasColors.outlineVariant),
-          ),
-          child: Row(
-            children: <Widget>[
-              IconButton(
-                key: const Key('period-prev-button'),
-                tooltip: 'Periodo anterior',
-                onPressed: onPreviousPeriod,
-                icon: const Icon(Icons.chevron_left_rounded),
-              ),
-              Expanded(
-                child: Text(
-                  windowLabel,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13.5,
-                    color: EscuelitasColors.ink,
-                  ),
-                ),
-              ),
-              TextButton(
-                key: const Key('period-today-button'),
-                onPressed: onCurrentPeriod,
-                child: const Text('Actual'),
-              ),
-              IconButton(
-                key: const Key('period-next-button'),
-                tooltip: 'Periodo siguiente',
-                onPressed: onNextPeriod,
-                icon: const Icon(Icons.chevron_right_rounded),
-              ),
             ],
           ),
+        ),
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: Text(
+                windowLabel,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 15,
+                ),
+              ),
+            ),
+            IconButton(
+              key: const Key('period-prev-button'),
+              tooltip: 'Periodo anterior',
+              onPressed: onPreviousPeriod,
+              icon: const Icon(Icons.chevron_left_rounded),
+            ),
+            TextButton(
+              key: const Key('period-today-button'),
+              onPressed: onCurrentPeriod,
+              child: const Text('Hoy'),
+            ),
+            IconButton(
+              key: const Key('period-next-button'),
+              tooltip: 'Periodo siguiente',
+              onPressed: onNextPeriod,
+              icon: const Icon(Icons.chevron_right_rounded),
+            ),
+          ],
         ),
       ],
     );
@@ -363,159 +358,153 @@ class _FiltersSection extends StatelessWidget {
 
   final FamilyAgendaViewModel viewModel;
 
+  int get _sheetFilterCount =>
+      <bool>[
+        viewModel.scheduleFilter != AgendaScheduleFilter.all,
+        viewModel.selectedChildId != null,
+        viewModel.selectedTeam != null,
+        viewModel.selectedLocation != null,
+      ].where((active) => active).length;
+
   @override
   Widget build(BuildContext context) {
-    final children = viewModel.availableChildren;
-    final teams = viewModel.availableTeams;
-    final locations = viewModel.availableLocations;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    final active = _sheetFilterCount;
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
       children: <Widget>[
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: <Widget>[
-            for (final filter in AgendaTypeFilter.values)
-              _FilterPill(
-                pillKey: Key('filter-type-${filter.name}'),
-                label: filter.label,
-                selected: viewModel.typeFilter == filter,
-                onTap: () => viewModel.setTypeFilter(filter),
-              ),
-            for (final schedule in <AgendaScheduleFilter>[
-              AgendaScheduleFilter.morning,
-              AgendaScheduleFilter.afternoon,
-            ])
-              _FilterPill(
-                pillKey: Key('filter-schedule-${schedule.name}'),
-                label: schedule.label,
-                selected: viewModel.scheduleFilter == schedule,
-                onTap:
-                    () => viewModel.setScheduleFilter(
-                      viewModel.scheduleFilter == schedule
-                          ? AgendaScheduleFilter.all
-                          : schedule,
-                    ),
-              ),
-          ],
+        for (final filter in AgendaTypeFilter.values)
+          FilterPill(
+            pillKey: Key('filter-type-${filter.name}'),
+            label: filter.label,
+            selected: viewModel.typeFilter == filter,
+            onTap: () => viewModel.setTypeFilter(filter),
+          ),
+        FilterPill(
+          pillKey: const Key('more-filters-button'),
+          label: active == 0 ? '' : '$active',
+          semanticLabel:
+              active == 0 ? 'Más filtros' : 'Más filtros, $active activos',
+          icon: Icons.tune_rounded,
+          selected: active > 0,
+          onTap: () => _openSheet(context),
         ),
-        if (children.length > 1) ...<Widget>[
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: <Widget>[
-              _FilterPill(
-                pillKey: const Key('filter-child-all'),
-                label: 'Todos los hijos',
-                selected: viewModel.selectedChildId == null,
-                onTap: () => viewModel.setChildFilter(null),
-              ),
-              for (final child in children)
-                _FilterPill(
-                  pillKey: Key('filter-child-${child.studentId}'),
-                  label: child.displayName,
-                  selected: viewModel.selectedChildId == child.studentId,
-                  onTap: () => viewModel.setChildFilter(child.studentId),
-                ),
-            ],
-          ),
-        ],
-        if (teams.length > 1 || locations.length > 1) ...<Widget>[
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: <Widget>[
-              if (teams.length > 1)
-                for (final team in teams)
-                  _FilterPill(
-                    pillKey: Key('filter-team-$team'),
-                    label: 'Equipo: $team',
-                    selected: viewModel.selectedTeam == team,
-                    onTap:
-                        () => viewModel.setTeamFilter(
-                          viewModel.selectedTeam == team ? null : team,
-                        ),
-                  ),
-              if (locations.length > 1)
-                for (final loc in locations)
-                  _FilterPill(
-                    pillKey: Key('filter-location-$loc'),
-                    label: 'Sede: $loc',
-                    selected: viewModel.selectedLocation == loc,
-                    onTap:
-                        () => viewModel.setLocationFilter(
-                          viewModel.selectedLocation == loc ? null : loc,
-                        ),
-                  ),
-            ],
-          ),
-        ],
       ],
     );
   }
-}
 
-class _FilterPill extends StatelessWidget {
-  const _FilterPill({
-    required this.pillKey,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final Key pillKey;
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: label,
-      child: Material(
-        color:
-            selected
-                ? EscuelitasColors.primaryContainer
-                : EscuelitasColors.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(
-            color:
-                selected
-                    ? EscuelitasColors.pitch.withValues(alpha: 0.45)
-                    : EscuelitasColors.outlineVariant,
-          ),
-        ),
-        child: InkWell(
-          key: pillKey,
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(12),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 42),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
-              child: Text(
-                label,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color:
-                      selected
-                          ? EscuelitasColors.onPrimaryContainer
-                          : EscuelitasColors.inkSoft,
+  Future<void> _openSheet(BuildContext context) => showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useRootNavigator: true,
+    useSafeArea: true,
+    builder:
+        (sheetContext) => SafeArea(
+          child: ListenableBuilder(
+            listenable: viewModel,
+            builder:
+                (context, _) => SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      const ScreenTitle('Filtros'),
+                      ..._sheetGroups(),
+                      const SizedBox(height: 28),
+                      FilledButton(
+                        key: const Key('apply-filters-button'),
+                        onPressed: () => Navigator.of(sheetContext).pop(),
+                        child: Text(switch (viewModel.filteredEvents.length) {
+                          1 => 'Ver 1 evento',
+                          final count => 'Ver $count eventos',
+                        }),
+                      ),
+                      if (viewModel.hasActiveSecondaryFilters)
+                        TextButton(
+                          onPressed: viewModel.resetSecondaryFilters,
+                          child: const Text('Quitar filtros'),
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-            ),
           ),
         ),
-      ),
-    );
+  );
+
+  List<Widget> _sheetGroups() {
+    final children = viewModel.availableChildren;
+    final teams = viewModel.availableTeams;
+    final locations = viewModel.availableLocations;
+    return <Widget>[
+      if (children.length > 1)
+        ..._group('Hijo', <Widget>[
+          FilterPill(
+            pillKey: const Key('filter-child-all'),
+            label: 'Todos',
+            selected: viewModel.selectedChildId == null,
+            onTap: () => viewModel.setChildFilter(null),
+          ),
+          for (final child in children)
+            FilterPill(
+              pillKey: Key('filter-child-${child.studentId}'),
+              label: child.displayName,
+              selected: viewModel.selectedChildId == child.studentId,
+              onTap: () => viewModel.setChildFilter(child.studentId),
+            ),
+        ]),
+      ..._group('Horario', <Widget>[
+        for (final schedule in <AgendaScheduleFilter>[
+          AgendaScheduleFilter.morning,
+          AgendaScheduleFilter.afternoon,
+        ])
+          FilterPill(
+            pillKey: Key('filter-schedule-${schedule.name}'),
+            label: schedule.label,
+            selected: viewModel.scheduleFilter == schedule,
+            onTap:
+                () => viewModel.setScheduleFilter(
+                  viewModel.scheduleFilter == schedule
+                      ? AgendaScheduleFilter.all
+                      : schedule,
+                ),
+          ),
+      ]),
+      if (teams.length > 1)
+        ..._group('Equipo', <Widget>[
+          for (final team in teams)
+            FilterPill(
+              pillKey: Key('filter-team-$team'),
+              label: team,
+              selected: viewModel.selectedTeam == team,
+              onTap:
+                  () => viewModel.setTeamFilter(
+                    viewModel.selectedTeam == team ? null : team,
+                  ),
+            ),
+        ]),
+      if (locations.length > 1)
+        ..._group('Sede', <Widget>[
+          for (final location in locations)
+            FilterPill(
+              pillKey: Key('filter-location-$location'),
+              label: location,
+              selected: viewModel.selectedLocation == location,
+              onTap:
+                  () => viewModel.setLocationFilter(
+                    viewModel.selectedLocation == location ? null : location,
+                  ),
+            ),
+        ]),
+    ];
   }
+
+  List<Widget> _group(String title, List<Widget> pills) => <Widget>[
+    const SizedBox(height: 20),
+    Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+    const SizedBox(height: 10),
+    Wrap(spacing: 8, runSpacing: 8, children: pills),
+  ];
 }
 
 /// Ficha distintiva estilo cédula de jornada: talón de fecha/hora escolar a la
@@ -528,16 +517,17 @@ class _MatchSheetEventCard extends StatelessWidget {
     required this.schoolName,
     required this.isSubmittingCallup,
     required this.onRespond,
+    this.onCapture,
   });
 
   final FamilyAgendaEvent event;
+  final VoidCallback? onCapture;
   final String? schoolName;
   final bool Function(String callupId) isSubmittingCallup;
   final void Function(EventChildCallup child, RsvpDecision decision) onRespond;
 
   @override
   Widget build(BuildContext context) {
-    final isMatch = event.kind == EventKind.match;
     final hasAnyCallup = event.children.any((c) => c.hasCallup);
     final statusLabel = event.status.badgeLabel;
     final mapUri = Uri.tryParse(event.mapUrl ?? '');
@@ -552,56 +542,56 @@ class _MatchSheetEventCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: EscuelitasColors.outlineVariant),
       ),
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              _CanchaDateStub(event: event),
+              DateStub(event.startsAt),
               const SizedBox(width: 13),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
+                    Text(
+                      event.title,
+                      style: EscuelitasTheme.display(
+                        fontSize: 20,
+                        color:
+                            event.status == EventStatus.canceled
+                                ? EscuelitasColors.inkSoft
+                                : EscuelitasColors.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      event.location != null &&
+                              event.location!.trim().isNotEmpty
+                          ? '$time · ${event.location}'
+                          : time,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    SoftText(
+                      <String>[
+                        event.teamName,
+                        if (schoolName != null && schoolName!.isNotEmpty)
+                          schoolName!,
+                      ].join(', '),
+                    ),
+                    if (event.requiredUniform != null)
+                      SoftText('Uniforme: ${event.requiredUniform}'),
+                    const SizedBox(height: 8),
                     Wrap(
                       spacing: 6,
                       runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: <Widget>[
-                        Text(
-                          event.teamName,
-                          style: const TextStyle(
-                            color: EscuelitasColors.pitch,
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color:
-                                isMatch
-                                    ? EscuelitasColors.primaryContainer
-                                    : EscuelitasColors.surfaceContainer,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            event.kind.badgeLabel,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                              color:
-                                  isMatch
-                                      ? EscuelitasColors.onPrimaryContainer
-                                      : EscuelitasColors.inkSoft,
-                            ),
-                          ),
-                        ),
+                        Tag(event.kind.badgeLabel),
                         if (statusLabel != null)
                           Tag(
                             statusLabel,
@@ -611,54 +601,6 @@ class _MatchSheetEventCard extends StatelessWidget {
                               _ => TagTone.neutral,
                             },
                           ),
-                        if (schoolName != null && schoolName!.isNotEmpty)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 2.5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: EscuelitasColors.surfaceContainer,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              schoolName!,
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                                color: EscuelitasColors.inkSoft,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 5),
-                    Text(
-                      event.title,
-                      style: EscuelitasTheme.display(fontSize: 19),
-                    ),
-                    const SizedBox(height: 5),
-                    Row(
-                      children: <Widget>[
-                        const Icon(
-                          Icons.schedule_rounded,
-                          size: 15,
-                          color: EscuelitasColors.inkSoft,
-                        ),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(
-                            event.location != null &&
-                                    event.location!.trim().isNotEmpty
-                                ? '$time · ${event.location}'
-                                : time,
-                            style: const TextStyle(
-                              color: EscuelitasColors.inkSoft,
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ),
                       ],
                     ),
                     if (event.scoreLabel != null)
@@ -666,11 +608,17 @@ class _MatchSheetEventCard extends StatelessWidget {
                         'Marcador ${event.scoreLabel}',
                         style: EscuelitasTheme.display(fontSize: 16),
                       ),
-                    if (event.requiredUniform != null)
-                      SoftText('Uniforme: ${event.requiredUniform}'),
+                    if (onCapture != null)
+                      TextButton.icon(
+                        style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                        onPressed: onCapture,
+                        icon: const Icon(Icons.sports_score),
+                        label: const Text('Captura en vivo'),
+                      ),
                     if (mapUri != null && mapUri.isScheme('https'))
                       TextButton.icon(
                         key: Key('map-${event.id}'),
+                        style: TextButton.styleFrom(padding: EdgeInsets.zero),
                         onPressed: () => openExternal(context, mapUri),
                         icon: const Icon(Icons.place_outlined, size: 18),
                         label: const Text('Cómo llegar'),
@@ -706,58 +654,6 @@ class _MatchSheetEventCard extends StatelessWidget {
               ],
             ),
         ],
-      ),
-    );
-  }
-}
-
-class _CanchaDateStub extends StatelessWidget {
-  const _CanchaDateStub({required this.event});
-
-  final FamilyAgendaEvent event;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      label: event.startsAt.fullSummaryLabel,
-      child: Container(
-        width: 60,
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 9),
-        decoration: BoxDecoration(
-          color: EscuelitasColors.surfaceContainer,
-          borderRadius: BorderRadius.circular(13),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Text(
-              event.startsAt.weekdayShort.toUpperCase(),
-              style: const TextStyle(
-                color: EscuelitasColors.pitch,
-                fontSize: 10.5,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 0.6,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              event.startsAt.dayNumber,
-              style: EscuelitasTheme.display(
-                fontSize: 22,
-                color: EscuelitasColors.pitch,
-                tabularFigures: true,
-              ),
-            ),
-            Text(
-              event.startsAt.monthShort,
-              style: const TextStyle(
-                color: EscuelitasColors.inkSoft,
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -978,22 +874,11 @@ class _RsvpActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bg =
-        selected
-            ? (positiveTone
-                ? EscuelitasColors.primaryContainer
-                : EscuelitasColors.surfaceContainer)
-            : EscuelitasColors.surface;
-    final border =
-        selected
-            ? (positiveTone ? EscuelitasColors.pitch : EscuelitasColors.outline)
-            : EscuelitasColors.outlineVariant;
-    final fg =
-        selected
-            ? (positiveTone
-                ? EscuelitasColors.onPrimaryContainer
-                : EscuelitasColors.ink)
-            : EscuelitasColors.inkSoft;
+    final fill =
+        positiveTone ? EscuelitasColors.pitch : EscuelitasColors.inkSoft;
+    final bg = selected ? fill : EscuelitasColors.surface;
+    final border = selected ? fill : EscuelitasColors.outline;
+    final fg = selected ? Colors.white : EscuelitasColors.ink;
 
     return Semantics(
       button: true,
@@ -1004,14 +889,14 @@ class _RsvpActionButton extends StatelessWidget {
         color: bg,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
-          side: BorderSide(color: border, width: selected ? 1.5 : 1),
+          side: BorderSide(color: border),
         ),
         child: InkWell(
           key: buttonKey,
           onTap: enabled ? onTap : null,
           borderRadius: BorderRadius.circular(12),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 44),
+            constraints: const BoxConstraints(minHeight: 48),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               child: Row(
@@ -1022,7 +907,7 @@ class _RsvpActionButton extends StatelessWidget {
                   Flexible(
                     child: Text(
                       label,
-                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
                       style: TextStyle(
                         color: fg,
                         fontSize: 13.5,

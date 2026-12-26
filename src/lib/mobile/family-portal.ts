@@ -1,6 +1,10 @@
 import { getFamilyAgenda } from "@/app/padres/agenda/data";
 import { getFamilyHomeAgenda } from "@/app/padres/home-data";
-import { acceptsFamilyPayments } from "@/app/padres/pagos/availability";
+import { db } from "@/db";
+import { autopay } from "@/db/schema";
+import { inArray } from "drizzle-orm";
+import { acceptsFamilyPayments, summarizeAutopay } from "@/lib/family-payments";
+import { mobileModuleEnabled } from "@/lib/mobile/module-access";
 import {
   activeDiscountsByStudent,
   getMyChildrenCharges,
@@ -14,7 +18,7 @@ import {
   rankTournamentStandings,
   TOURNAMENT_FORMAT_LABELS,
 } from "@/lib/competition";
-import { getMyChild, getMyChildrenAutopay } from "@/lib/guardians";
+import { getMyChild } from "@/lib/guardians";
 import { formatStartsAtLocal, SCHOOL_TIME_ZONE } from "@/lib/mobile/family-agenda";
 import { requireFamilyScope } from "@/lib/mobile/family-scope";
 import { MobileApiError } from "@/lib/mobile/http";
@@ -55,6 +59,7 @@ function chargeEntry(charge: Charge, schoolNames: Map<string, string>) {
     dueDate: charge.dueDate,
     status: charge.status,
     overdue: isOverdue(charge),
+    checkoutStarted: charge.status === "pending" && !!(charge.stripeCheckoutId || charge.stripePaymentIntentId),
     paidOn:
       charge.status === "paid" && charge.paidAt ? billingDate(charge.paidAt) : null,
   };
@@ -139,11 +144,14 @@ export async function getMobileChild(userId: string, studentId: string) {
 
 export async function getMobileCharges(userId: string, schoolId: string) {
   const { children } = await requireFamilyScope(userId, schoolId);
-  const [charges, autopay] = await Promise.all([
+  const [charges, setups] = await Promise.all([
     getMyChildrenCharges(userId, {
       schoolId: schoolId === "all" ? undefined : schoolId,
     }),
-    getMyChildrenAutopay(userId),
+    db.query.autopay.findMany({
+      where: inArray(autopay.studentId, children.map((child) => child.id)),
+      columns: { studentId: true, schoolId: true, userId: true, status: true },
+    }),
   ]);
   const names = schoolNamesOf(children);
   const outstanding = (charge: Charge) =>
@@ -175,18 +183,15 @@ export async function getMobileCharges(userId: string, schoolId: string) {
       name: school.name,
       phone: school.phone?.trim() || null,
       email: school.email?.trim() || null,
-      onlinePayments: acceptsFamilyPayments(school),
+      onlinePayments: mobileModuleEnabled("family-payments", id) && acceptsFamilyPayments(school),
     })),
-    autopay: children
-      .filter(
-        (child) =>
-          acceptsFamilyPayments(child.tenant) || autopay.get(child.id) === "active"
-      )
-      .map((child) => ({
-        studentId: child.id,
-        childName: `${child.firstName} ${child.lastName}`,
-        active: autopay.get(child.id) === "active",
-      })),
+    autopay: children.flatMap((child) => {
+      const setup = setups.find((item) => item.studentId === child.id && item.schoolId === child.schoolId);
+      const summary = summarizeAutopay(userId, child, child.tenant, setup);
+      const onlinePayments = mobileModuleEnabled("family-payments", child.schoolId) && summary.onlinePayments;
+      if (!onlinePayments && summary.status === "off") return [];
+      return [{ ...summary, onlinePayments, childName: `${child.firstName} ${child.lastName}`, active: summary.status === "active" }];
+    }),
   };
 }
 

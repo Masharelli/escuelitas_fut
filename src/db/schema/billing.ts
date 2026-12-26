@@ -228,10 +228,15 @@ export const autopay = pgTable(
     // En la cuenta CONECTADA de la escuela.
     stripeCustomerId: text("stripe_customer_id").notNull(),
     stripePaymentMethodId: text("stripe_payment_method_id"),
+    stripeSetupCheckoutId: text("stripe_setup_checkout_id"),
+    stripeAccountId: text("stripe_account_id"),
     status: autopayStatus("status").notNull().default("pending"),
     createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
   },
-  (t) => [uniqueIndex("autopay_student_uq").on(t.studentId)]
+  (t) => [
+    uniqueIndex("autopay_student_uq").on(t.studentId),
+    uniqueIndex("autopay_setup_checkout_uq").on(t.stripeSetupCheckoutId),
+  ]
 );
 
 export const autopayRelations = relations(autopay, ({ one }) => ({

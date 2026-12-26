@@ -94,7 +94,7 @@ try {
     const { createStaffInvitation, getStaffInvitationByToken, acceptStaffInvitation } = await import("@/lib/staff-invitations");
     const { tenantDb } = await import("@/lib/tenant-db");
     const { setCallups } = await import("@/lib/callups");
-    const { addMatchEvent, deleteMatchEvent } = await import("@/lib/match-events");
+    const { captureMatchEvent, correctMatchEvent } = await import("@/lib/match-events");
     const { INVITATION_TTL_MS, isPendingInvitation } = await import("@/lib/invitation-validity");
     const id = () => crypto.randomUUID();
     const [school, foreignSchool] = await tx.insert(schema.schools).values([
@@ -183,6 +183,8 @@ try {
     assert.equal(await acceptStaffInvitation(unbound.token, intruder.id), null);
     assert.equal((await tx.query.staffInvitations.findFirst({ where: eq(schema.staffInvitations.id, unbound.id) })).status, "pending");
 
+    const [scorekeeper] = await tx.insert(schema.users).values({ email: `${id()}@example.invalid` }).returning();
+    await tx.insert(schema.memberships).values({ schoolId: school.id, userId: scorekeeper.id, role: "admin" });
     const [match, otherMatch] = await tx.insert(schema.matches).values([team, otherTeam].map((t) => ({ schoolId: school.id, teamId: t.id, opponentName: "Test", kickoffAt: new Date() }))).returning();
     const [session] = await tx.insert(schema.trainingSessions).values({ schoolId: school.id, teamId: team.id, title: "Test", startsAt: new Date() }).returning();
     const tdb = tenantDb(school.id);
@@ -198,7 +200,8 @@ try {
       await assert.rejects(tdb.attendance.replaceForSession(session.id, [{ studentId: invalid }, marks[1]], version), /alumnos inválidos/);
       await assert.rejects(tdb.matchPlayerStats.replaceForMatch(match.id, [{ studentId: invalid, goals: 1 }]), /alumnos inválidos/);
       await assert.rejects(setCallups({ schoolId: school.id, matchId: match.id }, [invalid]), /alumnos inválidos/);
-      await assert.rejects(addMatchEvent({ schoolId: school.id, matchId: match.id, type: "goal", studentId: invalid }), /alumnos inválidos/);
+      await assert.rejects(captureMatchEvent(match.id, scorekeeper.id, { type: "goal", studentId: invalid }),
+        (error) => error.reason === "invalid");
     }
     await assert.rejects(tenantDb(foreignSchool.id).attendance.replaceForSession(session.id, [], version), /Evento/);
     await assert.rejects(setCallups({ schoolId: school.id, matchId: match.id }, [student.id, student.id]), /alumnos inválidos/);
@@ -208,11 +211,12 @@ try {
     assert.equal((await tdb.attendance.findMany({ where: eq(schema.attendance.sessionId, session.id) }))[0].status, "present");
     assert.equal((await tdb.matchPlayerStats.findMany({ where: eq(schema.matchPlayerStats.matchId, match.id) }))[0].goals, 1);
     assert.equal((await tx.query.callups.findMany({ where: eq(schema.callups.matchId, match.id) }))[0].studentId, student.id);
-    const event = await addMatchEvent({ schoolId: school.id, matchId: otherMatch.id, type: "goal", studentId: otherStudent.id });
-    await deleteMatchEvent(event.id, school.id, match.id);
-    assert.ok(await tx.query.matchEvents.findFirst({ where: eq(schema.matchEvents.id, event.id) }));
-    await deleteMatchEvent(event.id, school.id, otherMatch.id);
-    assert.equal(await tx.query.matchEvents.findFirst({ where: eq(schema.matchEvents.id, event.id) }), undefined);
+    const eventId = id();
+    await captureMatchEvent(otherMatch.id, scorekeeper.id, { type: "goal", eventId, studentId: otherStudent.id });
+    await correctMatchEvent(match.id, scorekeeper.id, eventId);
+    assert.ok(await tx.query.matchEvents.findFirst({ where: eq(schema.matchEvents.id, eventId) }));
+    await correctMatchEvent(otherMatch.id, scorekeeper.id, eventId);
+    assert.equal(await tx.query.matchEvents.findFirst({ where: eq(schema.matchEvents.id, eventId) }), undefined);
 
     const { sendPendingCallupReminders } = await import("@/lib/callup-reminders");
     const { GET: callupRemindersCron } = await import("@/app/api/cron/callup-reminders/route");
@@ -426,8 +430,14 @@ try {
     assert.equal((await expenses.createExpense(undefined, form({ description: "Test expense", amount: "50", category: "otro", spentOn: "2026-10-07" }))).ok, true);
     assert.equal((await tdb.expenses.findMany({ with: { sportsCategory: true } }))[0].category, "otro");
     assert.ok((await expenses.createExpense(undefined, form({ description: "Invalid date", amount: "50", category: "otro", spentOn: "2026-02-30" }))).error);
-    const [registration] = await tx.insert(schema.leagueCharges).values({ schoolId: school.id, seasonId: season.id, teamId: home.id, description: "Registration", amountCents: 10000, status: "canceled" }).returning();
-    await leagueActions.markRegistrationPaid(form({ id: registration.id }));
+    const [league] = await tx.insert(schema.schools).values({ name: "Liga QA", slug: id(), kind: "league" }).returning();
+    await tx.insert(schema.memberships).values({ schoolId: league.id, userId: admin.id, role: "admin" });
+    const [leagueSeason] = await tx.insert(schema.seasons).values({ schoolId: league.id, name: "Temporada QA" }).returning();
+    const [leagueTeam] = await tx.insert(schema.leagueTeams).values({ schoolId: league.id, name: "Equipo QA" }).returning();
+    const [registration] = await tx.insert(schema.leagueCharges).values({ schoolId: league.id, seasonId: leagueSeason.id, teamId: leagueTeam.id, description: "Registration", amountCents: 10000, status: "canceled" }).returning();
+    globalThis.securitySchool = league.id;
+    await leagueActions.markRegistrationPaid(form({ id: registration.id, seasonId: leagueSeason.id }));
+    globalThis.securitySchool = school.id;
     assert.equal((await tx.query.leagueCharges.findFirst({ where: eq(schema.leagueCharges.id, registration.id) })).status, "canceled");
     actor(user); // El usuario existente aceptó la invitación de coach del equipo.
     assert.equal((await notices.sendTeamNotice(undefined, form({ teamId: team.id, recipientId: otherUser.id, title: "Hello", body: "Team notice" }))).error !== undefined, true);
@@ -616,7 +626,6 @@ try {
     const matchActions = await import("@/app/admin/partidos/actions");
     const sessionActions = await import("@/app/admin/asistencias/actions");
     const studentActions = await import("@/app/admin/alumnos/actions");
-    const { removeMatchEvent, finalizeMatch } = await import("@/lib/match-events");
     actor(owner);
     globalThis.securitySchool = school.id;
     const notified = async (text) => (await getMyNotifications(user.id, 200, [school.id])).filter((notice) => notice.title.startsWith(text)).length;
@@ -646,20 +655,23 @@ try {
 
     // Marcador en vivo: corregir eventos corrige el resultado, la tabla y conserva asistencias.
     const ownRow = () => tx.query.tournamentStandings.findFirst({ where: eq(schema.tournamentStandings.tournamentId, cup.id) });
-    const addEvent = (type, studentId) => addMatchEvent({ schoolId: school.id, matchId: game.id, type, studentId });
+    const addEvent = async (type, studentId) => {
+      const eventId = id();
+      await captureMatchEvent(game.id, owner.id, { type, studentId, eventId });
+      return eventId;
+    };
     await tdb.matchPlayerStats.replaceForMatch(game.id, [{ studentId: teammate.id, assists: 2, minutesPlayed: 40 }]);
     const goal = await addEvent("goal", student.id);
     await addEvent("goal", student.id);
     const final = await addEvent("full_time");
-    await finalizeMatch(await reloadGame());
     assert.equal((await ownRow()).goalsFor, 2);
-    await removeMatchEvent(await reloadGame(), goal.id);
+    await correctMatchEvent(game.id, owner.id, goal);
     assert.equal((await reloadGame()).ourScore, 1);
     assert.equal((await ownRow()).goalsFor, 1);
     const gameStats = await tdb.matchPlayerStats.findMany({ where: eq(schema.matchPlayerStats.matchId, game.id) });
     assert.equal(gameStats.find((row) => row.studentId === student.id).goals, 1);
     assert.equal(gameStats.find((row) => row.studentId === teammate.id).assists, 2);
-    await removeMatchEvent(await reloadGame(), final.id);
+    await correctMatchEvent(game.id, owner.id, final);
     assert.equal((await reloadGame()).status, "scheduled");
     assert.equal((await reloadGame()).ourScore, null);
     assert.equal((await ownRow()).played, 0);
@@ -689,7 +701,7 @@ try {
 
     // Inscripción de liga: solo la registra un pago de la misma cuenta e importe.
     const { createRegistrationCheckout, recordRegistrationPayment } = await import("@/lib/league-billing");
-    await tx.update(schema.schools).set({ stripeAccountId: "acct_liga_mock", stripeChargesEnabled: true }).where(eq(schema.schools.id, school.id));
+    await tx.update(schema.schools).set({ stripeAccountId: "acct_liga_mock", stripeChargesEnabled: true }).where(eq(schema.schools.id, league.id));
     globalThis.securityCheckout = {
       create: async () => ({ id: "cs_liga", url: "https://checkout.invalid/nuevo" }),
       retrieve: async () => ({ id: "cs_liga", status: "open", url: "https://checkout.invalid/abierto" }),

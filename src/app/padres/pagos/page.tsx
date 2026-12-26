@@ -13,7 +13,8 @@ import {
 } from "@/lib/billing";
 import { billingDate } from "@/lib/billing-rules";
 import { getFamilyPortal, getMyChildrenAutopay, type getMyChildren } from "@/lib/guardians";
-import { confirmAutopaySetup, confirmCheckoutForUser } from "@/lib/stripe";
+import { confirmCheckoutForUser } from "@/lib/stripe";
+import { confirmAutopaySetup } from "@/lib/family-payments";
 import { disableAutopay, enableAutopay, payCharge } from "./actions";
 import { acceptsFamilyPayments } from "./availability";
 
@@ -22,6 +23,7 @@ type FamilyCharge = Awaited<ReturnType<typeof getMyChildrenCharges>>[number];
 type PaymentSearchParams = {
   confirm?: string;
   nopay?: string;
+  paymentchange?: string;
   autopay?: string;
   s?: string;
   hijo?: string;
@@ -30,7 +32,7 @@ type PaymentSearchParams = {
 export default async function PadresPagosPage({ searchParams }: {
   searchParams: Promise<PaymentSearchParams>;
 }) {
-  const { confirm, nopay, autopay: autopaySession, s, hijo } = await searchParams;
+  const { confirm, nopay, paymentchange, autopay: autopaySession, s, hijo } = await searchParams;
   const { session, school, children } = await getFamilyPortal();
   const userId = session.user.id;
 
@@ -76,6 +78,11 @@ export default async function PadresPagosPage({ searchParams }: {
       {justPaid && (
         <p role="status" className="rounded-2xl border border-pitch/30 bg-primary-container px-4 py-3 text-sm font-medium text-on-primary-container">
           Pago recibido. Ya aparece en tu historial.
+        </p>
+      )}
+      {paymentchange && (
+        <p role="status" className="rounded-2xl border border-outline-variant bg-surface p-4 text-sm text-ink">
+          Actualiza el estado del pago. Solo el tutor que registró la tarjeta puede cambiar o desactivar el pago automático.
         </p>
       )}
       {autopayActivated && (

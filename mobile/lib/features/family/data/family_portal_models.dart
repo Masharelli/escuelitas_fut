@@ -61,6 +61,7 @@ class ChildDetail {
 class Charge {
   Charge.fromJson(Json json)
     : id = json['id'] as String,
+      checkoutStarted = json['checkoutStarted'] == true,
       studentId = json['studentId'] as String,
       childName = json['childName'] as String,
       schoolId = json['schoolId'] as String,
@@ -75,6 +76,7 @@ class Charge {
       paidOn = json['paidOn'] as String?;
 
   final String id;
+  final bool checkoutStarted;
   final String studentId;
   final String childName;
   final String schoolId;
@@ -134,6 +136,10 @@ class FamilyCharges {
           studentId: item['studentId'] as String,
           childName: item['childName'] as String,
           active: item['active'] as bool,
+          schoolId: item['schoolId'] as String?,
+          status: item['status'] as String? ?? 'off',
+          canManage: item['canManage'] == true,
+          onlinePayments: item['onlinePayments'] == true,
         ),
       );
 
@@ -141,7 +147,18 @@ class FamilyCharges {
   final List<Charge> history;
   final List<({String currency, int amountCents})> totals;
   final List<SchoolContact> schools;
-  final List<({String studentId, String childName, bool active})> autopay;
+  final List<
+    ({
+      String studentId,
+      String childName,
+      bool active,
+      String? schoolId,
+      String status,
+      bool canManage,
+      bool onlinePayments,
+    })
+  >
+  autopay;
 }
 
 class PendingCallup {

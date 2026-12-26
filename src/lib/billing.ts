@@ -346,20 +346,22 @@ export async function undoManualChargePayment(schoolId: string, chargeId: string
     const { generateMonthlyCharges } = await import("@/lib/recurring-billing");
     await generateMonthlyCharges(schoolId, currentPeriod(), billingDate(), reopened.studentId, false);
   }
+  return !!reopened;
 }
 
 export async function cancelPendingCharge(schoolId: string, chargeId: string) {
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
     const where = and(eq(charges.id, chargeId), eq(charges.schoolId, schoolId),
       eq(charges.status, "pending"), isNull(charges.stripePaymentIntentId));
     const [charge] = await tx.select().from(charges).where(where).for("update");
-    if (!charge) return;
+    if (!charge) return false;
     if (charge.stripeCheckoutId) {
       const school = await tx.query.schools.findFirst({ where: eq(schools.id, schoolId) });
       const { expireUnpaidCheckout } = await import("@/lib/stripe");
-      if (!(await expireUnpaidCheckout(school?.stripeAccountId, charge.stripeCheckoutId))) return;
+      if (!(await expireUnpaidCheckout(school?.stripeAccountId, charge.stripeCheckoutId))) return false;
     }
     await tx.update(charges).set({ status: "canceled", stripeCheckoutId: null }).where(where);
+    return true;
   });
 }
 

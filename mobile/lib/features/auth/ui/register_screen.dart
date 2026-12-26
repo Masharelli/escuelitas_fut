@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/session_controller.dart';
 import '../../../core/network/api_error.dart';
 import '../../../shared/widgets/auth_form.dart';
+import '../../../shared/open_external.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key, required this.session});
@@ -110,6 +111,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
           onPressed: _busy ? null : () => context.go('/login'),
           child: const Text('Ya tengo cuenta'),
         ),
+        if (widget.session.webPage('/privacidad') case final Uri privacy)
+          TextButton(
+            onPressed: () => openExternal(context, privacy),
+            child: const Text('Privacidad'),
+          ),
       ],
     );
   }

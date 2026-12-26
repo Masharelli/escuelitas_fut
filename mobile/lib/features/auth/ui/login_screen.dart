@@ -3,7 +3,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/session_controller.dart';
 import '../../../app/theme.dart';
+import '../../../shared/open_external.dart';
 import '../../../shared/widgets/auth_form.dart';
+import '../../../shared/widgets/panel.dart';
 import 'login_view_model.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -64,43 +66,29 @@ class _LoginScreenState extends State<LoginScreen> {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: <Widget>[
-                      Row(
-                        children: <Widget>[
-                          Container(
-                            width: 44,
-                            height: 44,
-                            decoration: BoxDecoration(
-                              color: EscuelitasColors.pitch,
-                              borderRadius: BorderRadius.circular(13),
-                            ),
-                            child: const Icon(
+                      PitchPanel(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            const Icon(
                               Icons.sports_soccer_rounded,
                               color: Colors.white,
-                              size: 24,
+                              size: 30,
                             ),
-                          ),
-                          const SizedBox(width: 12),
-                          Flexible(
-                            child: Text(
+                            const SizedBox(height: 16),
+                            Text(
                               'Escuelitas Fut',
                               style: EscuelitasTheme.display(
-                                fontSize: 22,
-                                color: EscuelitasColors.pitchDeep,
+                                fontSize: 32,
+                                color: Colors.white,
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                       const SizedBox(height: 26),
-                      Container(
-                        padding: const EdgeInsets.all(22),
-                        decoration: BoxDecoration(
-                          color: EscuelitasColors.surface,
-                          borderRadius: BorderRadius.circular(22),
-                          border: Border.all(
-                            color: EscuelitasColors.outlineVariant,
-                          ),
-                        ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
                         child: AutofillGroup(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -198,6 +186,19 @@ class _LoginScreenState extends State<LoginScreen> {
                                 onSubmitted: _submit,
                                 hint: 'Tu contraseña',
                               ),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: TextButton(
+                                  key: const Key('login-forgot-button'),
+                                  style: TextButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 4,
+                                    ),
+                                  ),
+                                  onPressed: () => context.go('/recuperar'),
+                                  child: const Text('Olvidé mi contraseña'),
+                                ),
+                              ),
                               if (error != null) ...<Widget>[
                                 const SizedBox(height: 16),
                                 AlertBanner(
@@ -206,7 +207,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   isError: true,
                                 ),
                               ],
-                              const SizedBox(height: 22),
+                              const SizedBox(height: 10),
                               FilledButton(
                                 key: const Key('login-submit-button'),
                                 onPressed:
@@ -230,13 +231,8 @@ class _LoginScreenState extends State<LoginScreen> {
                                         )
                                         : const Text('Entrar'),
                               ),
-                              const SizedBox(height: 6),
-                              TextButton(
-                                key: const Key('login-forgot-button'),
-                                onPressed: () => context.go('/recuperar'),
-                                child: const Text('Olvidé mi contraseña'),
-                              ),
-                              TextButton(
+                              const SizedBox(height: 12),
+                              OutlinedButton(
                                 key: const Key('login-register-button'),
                                 onPressed: () => context.go('/registro'),
                                 child: const Text('Crear cuenta'),
@@ -249,6 +245,23 @@ class _LoginScreenState extends State<LoginScreen> {
                             ],
                           ),
                         ),
+                      ),
+                      Wrap(
+                        alignment: WrapAlignment.center,
+                        children: [
+                          if (widget.session.webPage('/privacidad')
+                              case final Uri privacy)
+                            TextButton(
+                              onPressed: () => openExternal(context, privacy),
+                              child: const Text('Privacidad'),
+                            ),
+                          if (widget.session.webPage('/soporte')
+                              case final Uri support)
+                            TextButton(
+                              onPressed: () => openExternal(context, support),
+                              child: const Text('Soporte'),
+                            ),
+                        ],
                       ),
                     ],
                   );

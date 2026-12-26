@@ -1,9 +1,9 @@
 openapi: 3.0.3
 info:
   title: Escuelitas Fut · API móvil v1
-  version: 0.3.0
+  version: 0.5.0
   description: >
-    Contrato de M1 a M4 implementado bajo /api/mobile/v1.
+    Contrato de M1 a M7 implementado bajo /api/mobile/v1.
     Toda respuesta privada usa Cache-Control private, no-store.
     Los identificadores y ejemplos son ficticios.
 servers:
@@ -82,6 +82,36 @@ paths:
                   - {id: escuela-a, name: Escuela A, kind: academy, portals: [family, coach, admin], institutionAccess: active}
                   - {id: escuela-b, name: Escuela B, kind: academy, portals: [family]}
         '401': {$ref: '#/components/responses/Unauthorized'}
+        default: {$ref: '#/components/responses/Failure'}
+  /me/deletion-requests:
+    post:
+      operationId: deleteAccount
+      summary: Eliminar la cuenta autenticada y revocar sus sesiones
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password, confirm]
+              additionalProperties: false
+              properties:
+                password: {type: string, format: password, minLength: 1, maxLength: 72}
+                confirm: {type: boolean, enum: [true]}
+      responses:
+        '200':
+          description: Cuenta eliminada y sesiones revocadas.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deleted]
+                properties:
+                  deleted: {type: boolean, enum: [true]}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '429': {$ref: '#/components/responses/RateLimit'}
         default: {$ref: '#/components/responses/Failure'}
   /family/agenda:
     get:
@@ -821,6 +851,378 @@ paths:
         '404': {$ref: '#/components/responses/Missing'}
         '422': {$ref: '#/components/responses/Invalid'}
         default: {$ref: '#/components/responses/Failure'}
+  /family/charges/{chargeId}/checkout:
+    post:
+      operationId: createFamilyCheckout
+      summary: Abrir o recuperar Checkout para el importe vigente en la cuenta de la escuela
+      parameters:
+        - name: chargeId
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/Id'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PaymentSchool'}
+      responses:
+        '200':
+          description: Estado determinado por el servidor.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PaymentCheckout'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Failure'}
+  /family/charges/{chargeId}/status:
+    get:
+      operationId: getFamilyPaymentStatus
+      summary: Conciliar con Stripe y consultar el estado de un cargo
+      parameters:
+        - name: chargeId
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/Id'}
+        - {$ref: '#/components/parameters/SchoolScope'}
+      responses:
+        '200':
+          description: Estado determinado por el servidor.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FamilyPaymentStatus'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Failure'}
+  /family/children/{studentId}/autopay:
+    get:
+      operationId: getFamilyAutopay
+      summary: Consultar y conciliar el pago automático del alumno
+      parameters:
+        - name: studentId
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/Id'}
+        - {$ref: '#/components/parameters/SchoolScope'}
+      responses:
+        '200':
+          description: Estado determinado por el servidor.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FamilyAutopay'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Failure'}
+    post:
+      operationId: enableFamilyAutopay
+      summary: Confirmar el consentimiento y abrir Checkout para guardar la tarjeta
+      parameters:
+        - name: studentId
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/Id'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AutopayConsent'}
+      responses:
+        '200':
+          description: Estado determinado por el servidor.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PaymentCheckout'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Failure'}
+    delete:
+      operationId: disableFamilyAutopay
+      summary: Desactivar el pago automático vinculado al tutor
+      parameters:
+        - name: studentId
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/Id'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PaymentSchool'}
+      responses:
+        '200':
+          description: Estado determinado por el servidor.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FamilyAutopay'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/Failure'}
+  /schools/{schoolId}/admin/sections/{section}:
+    get:
+      operationId: getAdminSection
+      summary: Consultar una sección de la academia por rol
+      parameters:
+        - name: schoolId
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/Id'}
+        - name: section
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/Id'}
+        - name: period
+          in: query
+          schema: {type: string, pattern: '^\d{4}-\d{2}$'}
+        - name: q
+          in: query
+          schema: {type: string, maxLength: 100}
+        - name: id
+          in: query
+          schema: {type: string}
+        - name: offset
+          in: query
+          schema: {type: integer, minimum: 0}
+        - name: status
+          in: query
+          schema: {type: string}
+        - name: kind
+          in: query
+          schema: {type: string}
+      responses:
+        '200':
+          description: Resultado para la cuenta y escuela autorizadas.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminSection'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
+  /schools/{schoolId}/league/sections/{section}:
+    get:
+      operationId: getLeagueSection
+      summary: Consultar equipos, temporadas, partidos, posiciones o inscripciones de una liga
+      parameters:
+        - name: schoolId
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/Id'}
+        - name: section
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [inicio, mas, suscripcion, equipos-liga, equipo-liga, temporadas, temporada, posiciones-liga, inscripciones-liga, partido-liga]
+        - name: id
+          in: query
+          description: Identificador del equipo, temporada o partido en vistas de detalle.
+          schema: {$ref: '#/components/schemas/Id'}
+        - name: offset
+          in: query
+          schema: {type: integer, minimum: 0}
+      responses:
+        '200':
+          description: Sección y operaciones disponibles para el rol autorizado en la liga.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminSection'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
+  /schools/{schoolId}/league/actions/{action}:
+    post:
+      operationId: performLeagueAction
+      summary: Ejecutar una operación autorizada de la liga
+      parameters:
+        - name: schoolId
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/Id'}
+        - name: action
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [createLeagueTeam, deleteLeagueTeam, addRosterPlayer, removeRosterPlayer, createSeason, deleteSeason, setSeasonStatus, registerTeam, unregisterTeam, generateSchedule, clearSchedule, saveLeagueResult, saveLeaguePlayerStats, setRegistrationFee, generateRegistration, markRegistrationPaid, cancelRegistrationCharge]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminActionInput'}
+      responses:
+        '200':
+          description: Operación registrada.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminActionResult'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
+  /schools/{schoolId}/admin/actions/{action}:
+    post:
+      operationId: performAdminAction
+      summary: Ejecutar una operación administrativa autorizada
+      parameters:
+        - name: schoolId
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/Id'}
+        - name: action
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/Id'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminActionInput'}
+      responses:
+        '200':
+          description: Resultado para la cuenta y escuela autorizadas.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminActionResult'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
+  /schools/{schoolId}/admin/finance/export:
+    get:
+      operationId: exportAdminCharges
+      summary: Exportar cargos autorizados del dueño en formato CSV
+      parameters:
+        - name: schoolId
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/Id'}
+        - name: period
+          in: query
+          schema: {type: string, pattern: '^\d{4}-\d{2}$'}
+        - name: q
+          in: query
+          schema: {type: string, maxLength: 100}
+        - name: id
+          in: query
+          schema: {type: string}
+        - name: offset
+          in: query
+          schema: {type: integer, minimum: 0}
+        - name: status
+          in: query
+          schema: {type: string}
+        - name: kind
+          in: query
+          schema: {type: string}
+      responses:
+        '200':
+          description: Resultado para la cuenta y escuela autorizadas.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminExport'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
+  /matches/{matchId}/events:
+    get:
+      operationId: getLiveMatch
+      summary: Consultar captura del partido autorizado
+      parameters:
+        - name: matchId
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/Id'}
+      responses:
+        '200':
+          description: Resultado para la cuenta y escuela autorizadas.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LiveMatch'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
+    post:
+      operationId: addLiveMatchEvent
+      summary: Registrar un evento en el partido autorizado
+      parameters:
+        - name: matchId
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/Id'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LiveMatchEventInput'}
+      responses:
+        '200':
+          description: Resultado para la cuenta y escuela autorizadas.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LiveMatch'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
+  /matches/{matchId}/events/{eventId}:
+    delete:
+      operationId: deleteLiveMatchEvent
+      summary: Corregir un evento del partido autorizado
+      parameters:
+        - name: matchId
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/Id'}
+        - name: eventId
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/Id'}
+      responses:
+        '200':
+          description: Resultado para la cuenta y escuela autorizadas.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LiveMatch'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Failure'}
 components:
   parameters:
     CoachSchool:
@@ -958,6 +1360,180 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
   schemas:
+    AdminSection:
+      type: object
+      required: [title, rows, actions, forms]
+      properties:
+        title: {type: string}
+        subtitle: {type: string, nullable: true}
+        nextOffset: {type: integer, nullable: true}
+        fixed: {type: object, additionalProperties: {type: string}}
+        period: {type: string, example: '2026-12'}
+        search: {type: boolean}
+        export: {type: boolean}
+        selected:
+          type: object
+          additionalProperties: {type: array, items: {type: string}}
+        options:
+          type: object
+          additionalProperties:
+            type: array
+            items: {$ref: '#/components/schemas/AdminOption'}
+        actions:
+          type: array
+          items: {type: string}
+        forms:
+          type: object
+          additionalProperties: {$ref: '#/components/schemas/AdminForm'}
+        rows:
+          type: array
+          items: {$ref: '#/components/schemas/AdminRow'}
+    AdminOption:
+      type: object
+      required: [value, label]
+      properties:
+        value: {type: string}
+        label: {type: string}
+    AdminRow:
+      type: object
+      required: [id, title]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        title: {type: string}
+        subtitle: {type: string}
+        amountCents: {type: integer}
+        currency: {type: string}
+        link: {type: string}
+        linkLabel: {type: string}
+        external: {type: boolean}
+        image: {type: string}
+        detail: {type: string}
+        selected:
+          type: object
+          additionalProperties: {type: array, items: {type: string}}
+        destination: {type: string}
+        values: {type: object, additionalProperties: {type: string}}
+        actions:
+          type: array
+          items: {type: string}
+    AdminForm:
+      type: object
+      required: [label, fields]
+      properties:
+        label: {type: string}
+        confirm: {type: string}
+        fields:
+          type: array
+          items:
+            type: object
+            required: [name, label]
+            properties:
+              name: {type: string}
+              label: {type: string}
+              type: {type: string, enum: [text, number, date, datetime, email, image, select, multi, check, hidden]}
+              options: {type: string}
+              required: {type: boolean}
+    AdminActionInput:
+      type: object
+      additionalProperties: false
+      required: [values]
+      properties:
+        values:
+          type: object
+          additionalProperties:
+            oneOf:
+              - {type: string}
+              - {type: array, items: {type: string}}
+        image:
+          type: object
+          required: [name, mime, base64]
+          properties:
+            name: {type: string}
+            mime: {type: string, enum: [image/png, image/jpeg, image/webp]}
+            base64: {type: string, format: byte}
+      example: {values: {name: Sub-11, birthYear: '2016'}}
+    AdminActionResult:
+      type: object
+      required: [ok]
+      properties:
+        ok: {type: boolean}
+    AdminExport:
+      type: object
+      required: [filename, csv]
+      properties:
+        filename: {type: string, example: cargos.csv}
+        csv: {type: string}
+    LiveMatchEventInput:
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type: {type: string, enum: [goal, goal_opponent, yellow, red, kick_off, half_time, second_half, full_time]}
+        studentId: {type: string, nullable: true}
+        minute: {type: integer, minimum: 0, maximum: 300, nullable: true}
+        eventId: {type: string, format: uuid}
+    LiveMatch:
+      type: object
+      required: [id, teamName, opponent, ownScore, opponentScore, finished, roster, events]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        teamName: {type: string}
+        opponent: {type: string}
+        ownScore: {type: integer}
+        opponentScore: {type: integer}
+        finished: {type: boolean}
+        roster:
+          type: array
+          items: {$ref: '#/components/schemas/AdminOption'}
+        events:
+          type: array
+          items:
+            type: object
+            required: [id, type, minute, studentName, createdAt]
+            properties:
+              id: {$ref: '#/components/schemas/Id'}
+              type: {type: string}
+              minute: {type: integer, nullable: true}
+              studentName: {type: string, nullable: true}
+              createdAt: {type: string, format: date-time}
+    PaymentSchool:
+      type: object
+      additionalProperties: false
+      required: [schoolId]
+      properties:
+        schoolId: {type: string, minLength: 1, pattern: '^(?!all$).+$'}
+    AutopayConsent:
+      type: object
+      additionalProperties: false
+      required: [schoolId, consent]
+      properties:
+        schoolId: {type: string, minLength: 1, pattern: '^(?!all$).+$'}
+        consent: {type: boolean, enum: [true]}
+      example: {schoolId: academia-1, consent: true}
+    PaymentCheckout:
+      type: object
+      required: [url]
+      properties:
+        url: {type: string, format: uri}
+      example: {url: 'https://checkout.stripe.com/c/pay/ejemplo'}
+    FamilyPaymentStatus:
+      type: object
+      required: [id, status, awaitingConfirmation]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        status: {type: string, enum: [pending, paid, failed, canceled, refunded]}
+        awaitingConfirmation: {type: boolean}
+      example: {id: cargo-1, status: pending, awaitingConfirmation: true}
+    FamilyAutopay:
+      type: object
+      required: [studentId, schoolId, status, canManage, onlinePayments]
+      properties:
+        studentId: {$ref: '#/components/schemas/Id'}
+        schoolId: {$ref: '#/components/schemas/Id'}
+        status: {type: string, enum: [off, pending, active]}
+        canManage: {type: boolean}
+        onlinePayments: {type: boolean}
+      example: {studentId: alumno-1, schoolId: academia-1, status: active, canManage: false, onlinePayments: true}
     StaffInvitationToken:
       type: object
       additionalProperties: false
@@ -1197,6 +1773,7 @@ components:
           properties:
             ours: {type: integer}
             opponent: {type: integer}
+        canCapture: {type: boolean, description: Este tutor está designado para capturar el partido.}
         children:
           type: array
           minItems: 1
@@ -1283,6 +1860,7 @@ components:
         dueDate: {type: string, format: date, nullable: true}
         status: {type: string, enum: [pending, paid, failed, canceled, refunded]}
         overdue: {type: boolean}
+        checkoutStarted: {type: boolean}
         paidOn: {type: string, format: date, nullable: true}
     FamilyCharges:
       type: object
@@ -1309,12 +1887,13 @@ components:
         email: {type: string, nullable: true}
         onlinePayments: {type: boolean}
     Autopay:
-      type: object
-      required: [studentId, childName, active]
-      properties:
-        studentId: {$ref: '#/components/schemas/Id'}
-        childName: {type: string}
-        active: {type: boolean}
+      allOf:
+        - {$ref: '#/components/schemas/FamilyAutopay'}
+        - type: object
+          required: [childName, active]
+          properties:
+            childName: {type: string}
+            active: {type: boolean}
     PendingCallup:
       type: object
       required: [callupId, matchId, schoolId, childName, teamName, opponentName, startsAtLocal, timeZone]

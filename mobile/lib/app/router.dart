@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../features/admin/data/admin_repository.dart';
+import '../features/admin/ui/admin_portal.dart';
 import '../features/auth/data/auth_models.dart';
+import '../features/auth/ui/account_screen.dart';
 import '../features/auth/ui/forgot_password_screen.dart';
 import '../features/auth/ui/invitation_screen.dart';
 import '../features/auth/ui/login_screen.dart';
@@ -13,6 +16,7 @@ import '../features/coach/ui/coach_event_forms.dart';
 import '../features/coach/ui/coach_portal.dart';
 import '../features/family/data/family_agenda_repository.dart';
 import '../features/family/data/family_portal_repository.dart';
+import '../features/family/data/family_payments_repository.dart';
 import '../features/family/ui/children_screen.dart';
 import '../features/family/ui/family_agenda_screen.dart';
 import '../features/family/ui/family_shell.dart';
@@ -20,6 +24,7 @@ import '../features/family/ui/home_screen.dart';
 import '../features/family/ui/notices_screen.dart';
 import '../features/family/ui/payments_screen.dart';
 import '../features/family/ui/standings_screen.dart';
+import '../features/live/live_match_screen.dart';
 import '../shared/widgets/state_views.dart';
 import 'session_controller.dart';
 
@@ -39,8 +44,17 @@ GoRouter createAppRouter({
   required FamilyAgendaRepository familyAgendaRepository,
   required FamilyPortalRepository familyPortalRepository,
   CoachRepository? coachRepository,
+  AdminRepository? adminRepository,
+  FamilyPaymentsRepository? familyPaymentsRepository,
   String initialLocation = '/padres',
 }) {
+  final leagueRepository =
+      adminRepository == null
+          ? null
+          : AdminRepository(adminRepository.api, isLeague: true);
+  bool isLeague() =>
+      session.selectedConcreteSchool?.kind == OrganizationKind.league;
+
   return GoRouter(
     initialLocation: initialLocation,
     refreshListenable: session,
@@ -102,7 +116,7 @@ GoRouter createAppRouter({
       }
 
       // Usuario autenticado
-      if (path == '/invitacion') return null;
+      if (path == '/invitacion' || path == '/cuenta') return null;
       if (session.pendingInvitationToken != null &&
           _entryPaths.contains(path)) {
         return '/invitacion';
@@ -113,6 +127,21 @@ GoRouter createAppRouter({
       }
 
       final inCoach = path == '/coach' || path.startsWith('/coach/');
+      final inAdmin =
+          path == '/administracion' || path.startsWith('/administracion/');
+      if (session.activePortal == PortalKind.admin &&
+          session.selectedConcreteSchool != null &&
+          adminRepository != null) {
+        if (!inAdmin ||
+            (path != '/administracion' &&
+                query['s'] != session.activeSchoolId)) {
+          return '/administracion';
+        }
+        if (isLeague() && path.startsWith('/administracion/en-vivo/')) {
+          return '/administracion';
+        }
+        return null;
+      }
       if (session.activePortal == PortalKind.coach && coachRepository != null) {
         if (!inCoach) return '/coach';
         if ((path == '/coach/aviso' || path == '/coach/editar-evento') &&
@@ -126,7 +155,7 @@ GoRouter createAppRouter({
         return path == '/portal-pendiente' ? null : '/portal-pendiente';
       }
 
-      if (_entryPaths.contains(path) || inCoach) {
+      if (_entryPaths.contains(path) || inCoach || inAdmin) {
         final next = query['next'] ?? '';
         return next.startsWith('/padres/') ? next : '/padres';
       }
@@ -166,6 +195,10 @@ GoRouter createAppRouter({
         builder: (context, state) => NoAccessScreen(session: session),
       ),
       GoRoute(
+        path: '/cuenta',
+        builder: (context, state) => AccountScreen(session: session),
+      ),
+      GoRoute(
         path: '/portal-pendiente',
         builder: (context, state) => PendingPortalScreen(session: session),
       ),
@@ -186,7 +219,55 @@ GoRouter createAppRouter({
               coachRepository: coachRepository,
             ),
       ),
-      if (coachRepository != null) ..._coachRoutes(session, coachRepository),
+      if (coachRepository != null)
+        ..._coachRoutes(session, coachRepository, adminRepository != null),
+      if (adminRepository != null) ...[
+        for (final prefix in ['padres', 'coach', 'administracion'])
+          _familyRoute(
+            '/$prefix/en-vivo/:matchId',
+            (state) => LiveMatchScreen(
+              key: ValueKey((
+                session.contextEpoch,
+                state.pathParameters['matchId'],
+              )),
+              api: adminRepository.api,
+              matchId: state.pathParameters['matchId']!,
+            ),
+          ),
+        _familyRoute(
+          '/administracion',
+          // Cambiar de escuela no cambia la ruta, así que go_router no reconstruye
+          // la pantalla: hay que escuchar la sesión para no dejar datos ajenos.
+          (_) => ListenableBuilder(
+            listenable: session,
+            builder:
+                (_, _) =>
+                    session.activePortal != PortalKind.admin
+                        ? const SizedBox.shrink()
+                        : AdminPortal(
+                          key: ValueKey(session.contextEpoch),
+                          session: session,
+                          repository:
+                              isLeague() ? leagueRepository! : adminRepository,
+                          schoolId: session.activeSchoolId!,
+                          section: 'inicio',
+                        ),
+          ),
+        ),
+        _familyRoute(
+          '/administracion/:section',
+          (state) => AdminPortal(
+            key: ValueKey((session.contextEpoch, state.uri.toString())),
+            session: session,
+            repository: isLeague() ? leagueRepository! : adminRepository,
+            schoolId: session.activeSchoolId!,
+            section: state.pathParameters['section']!,
+            id: state.uri.queryParameters['id'],
+            period: state.uri.queryParameters['period'],
+            status: state.uri.queryParameters['status'],
+          ),
+        ),
+      ],
       ShellRoute(
         builder:
             (context, state, child) => FamilyShell(
@@ -225,6 +306,7 @@ GoRouter createAppRouter({
               session: session,
               repository: familyAgendaRepository,
               initialDate: state.uri.queryParameters['fecha'],
+              liveCaptureEnabled: adminRepository != null,
             ),
           ),
           _familyRoute(
@@ -239,6 +321,7 @@ GoRouter createAppRouter({
             (state) => PaymentsScreen(
               session: session,
               repository: familyPortalRepository,
+              payments: familyPaymentsRepository,
             ),
           ),
           _familyRoute(
@@ -272,6 +355,7 @@ GoRoute _familyRoute(String path, Widget Function(GoRouterState) build) {
 List<GoRoute> _coachRoutes(
   SessionController session,
   CoachRepository repository,
+  bool liveCaptureEnabled,
 ) => [
   _familyRoute(
     '/coach',
@@ -297,6 +381,7 @@ List<GoRoute> _coachRoutes(
         schoolId: session.activeSchoolId!,
         teamId: state.pathParameters['team']!,
         kind: kind,
+        liveCaptureEnabled: liveCaptureEnabled,
       ),
     ),
   for (final kind in CoachEventKind.values)

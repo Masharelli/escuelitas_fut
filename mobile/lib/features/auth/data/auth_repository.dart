@@ -9,6 +9,8 @@ abstract interface class AuthRepository {
     required String password,
   });
   Future<void> requestPasswordReset(String email);
+  Future<void> deleteAccount(String password);
+  Uri? webPage(String path);
   Future<bool> restoreSession();
   Future<AccountProfile> fetchAccount();
   Future<LogoutResult> logout();
@@ -53,6 +55,16 @@ class HttpAuthRepository implements AuthRepository {
     '/auth/password/forgot',
     body: <String, dynamic>{'email': email.trim()},
   );
+
+  @override
+  Future<void> deleteAccount(String password) => _apiClient.postJson(
+    '/me/deletion-requests',
+    authenticated: true,
+    body: {'password': password, 'confirm': true},
+  );
+
+  @override
+  Uri webPage(String path) => _apiClient.config.baseUri.resolve(path);
 
   @override
   Future<bool> restoreSession() {

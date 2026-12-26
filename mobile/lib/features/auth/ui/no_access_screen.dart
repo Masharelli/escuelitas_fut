@@ -40,6 +40,11 @@ class _NoAccessScreenState extends State<NoAccessScreen> {
         ),
         actions: <Widget>[
           IconButton(
+            tooltip: 'Mi cuenta',
+            onPressed: () => context.push('/cuenta'),
+            icon: const Icon(Icons.manage_accounts_outlined),
+          ),
+          IconButton(
             key: const Key('no-access-logout-button'),
             tooltip: 'Cerrar sesión',
             onPressed: () => widget.session.logout(),

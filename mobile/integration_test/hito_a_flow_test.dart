@@ -59,7 +59,7 @@ void main() {
 
       // 2. Seleccionar Academia Águilas QA
       if (session.activeSchoolId != creds.schoolAId) {
-        await tester.tap(find.byKey(const Key('school-switcher-button')));
+        await tester.tap(find.byKey(const Key('context-switcher-button')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(Key('school-option-${creds.schoolAId}')));
         await tester.pumpAndSettle();

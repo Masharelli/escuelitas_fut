@@ -5,6 +5,7 @@ import { guardianships, memberships, users } from "@/db/schema";
 import { institutionAccess } from "@/lib/plan";
 import { hasCoachAccess } from "@/lib/tenant";
 import { MobileApiError } from "@/lib/mobile/http";
+import { mobileModuleEnabled } from "@/lib/mobile/module-access";
 
 export type MobilePortal = "family" | "coach" | "admin" | "owner";
 export type MobileInstitutionAccess =
@@ -126,15 +127,14 @@ export async function getMobileAccount(
     if (!school) continue;
     const entry = ensureEntry(school);
 
-    if (school.kind === "academy" && hasCoachAccess(member)) {
+    if (school.kind === "academy" && hasCoachAccess(member) && mobileModuleEnabled("coach", school.id)) {
       entry.portals.add("coach");
     }
-    if (member.role === "admin" || member.role === "owner") {
+    if ((member.role === "admin" || member.role === "owner") &&
+      mobileModuleEnabled(school.kind === "league" ? "league" : "admin", school.id)) {
       entry.portals.add("admin");
       entry.institutionAccess = institutionAccess(school, now);
-    }
-    if (member.role === "owner") {
-      entry.portals.add("owner");
+      if (member.role === "owner") entry.portals.add("owner");
     }
   }
 

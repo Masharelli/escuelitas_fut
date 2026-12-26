@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../app/session_controller.dart';
 import '../../../shared/widgets/portal_header.dart';
@@ -23,10 +22,7 @@ class PendingPortalScreen extends StatelessWidget {
           body: SafeArea(
             child: Column(
               children: <Widget>[
-                PortalHeader(
-                  session: session,
-                  onOpenInvitation: () => context.push('/invitacion'),
-                ),
+                PortalHeader(session: session),
                 Expanded(
                   child: Center(
                     child: SingleChildScrollView(

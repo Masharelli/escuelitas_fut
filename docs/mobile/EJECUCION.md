@@ -76,10 +76,10 @@ Actualizar esta tabla y las casillas del [plan](README.md) al terminar cada entr
 | M3 | Parcial | Recorrido familiar completo en dispositivos, acceso con Google, baja de cuenta y enlaces que abran la app. La invitación del personal está en M4. |
 | M4 | Parcial | Ejecución en iOS y validación con dispositivos físicos. |
 | M5 | Parcial | QA local de A–F y actualización Android. Faltan iOS, teléfonos físicos, enlaces verificados y controles de publicación. |
-| M6 | Pendiente | Prueba G con Stripe de prueba y conciliación. |
-| M7 | Pendiente | Resultados separados por M7a, M7b y M7c. Pruebas H–I. |
-| M8 | Pendiente | Prueba J e inventario de rutas actualizado. |
-| M9 | Pendiente | Pruebas A–K, artefactos firmados, actualización y recuperación. |
+| M6 | Parcial | Stripe simulado en la suite de API. La prueba G con el sandbox de Stripe queda pospuesta. |
+| M7 | Parcial | H–I verificados en API y recorrido de administración en Android. Quedan pruebas en iOS y dispositivos físicos. |
+| M8 | Parcial | Caso J con registro manual verificado en API para fútbol y básquetbol. Quedan iOS y el pago de inscripción con Stripe. |
+| M9 | Parcial | Baja de cuenta, revocación, recuperación por módulo, AAB de QA y recorridos en Android con HTTPS temporal. Faltan el entorno permanente, iOS, pruebas físicas y canales de tiendas. |
 
 Al pie de cada avance registrar revisión, archivos y migraciones, comandos con resultado, ambiente y versión de sistema, dispositivo, evidencia anonimizada, decisiones o discrepancias, bloqueos y siguiente paso. Guardar material de QA en `docs/qa/mobile/` solo tras eliminar información sensible. No versionar binarios de distribución, llaves ni credenciales.
 
@@ -190,3 +190,29 @@ cd mobile && flutter test test/live_backend_e2e_test.dart --dart-define=RUN_LIVE
 **Resultado.** Pasan tres recorridos en Android y el recorrido Flutter ↔ web. Se comprobaron el guardado y lectura de asistencia, la invitación concurrente, los avisos por alcance, la conservación de sesión al actualizar dos APK de depuración y el cierre de sesión. Se compiló e inspeccionó un APK `release` local.
 
 **Para cerrar M5.** Probar en iOS y teléfonos físicos, habilitar enlaces verificados en el dominio de pruebas, preparar privacidad, soporte y baja de cuenta, y verificar firma de distribución y controles de piloto antes de habilitar canales de tiendas.
+
+### M7 y M8 · Administración y ligas
+
+Rama `app-movil`, sobre `806e173`. Las ligas usan el portal de administración de Flutter con secciones de equipos, plantillas, temporadas, calendario, marcadores, estadísticas por deporte, posiciones e inscripciones. Los propietarios definen la cuota por equipo y generan cargos. Los administradores pueden registrar pagos manuales. Cada cargo de liga se guarda en `league_charges`.
+
+- `npm run test:mobile-api` y `npm run check:security` pasaron con PostgreSQL local aislado. M7 cubre el registro y la corrección de pagos, becas, renovación anual, exportación por rol, acceso institucional y captura en vivo con reasignación y cierre repetido. M8 cubre inscripción y calendario idempotentes, permisos por liga, estadísticas en la consulta pública, posiciones de fútbol y básquetbol y cobro manual.
+- El recorrido M7 abrió el estado de cuenta, registró un pago manual y cerró un partido en un emulador Android 15. El recorrido M8 generó el calendario, guardó un marcador de 3–1 y consultó las posiciones en Android 15. La página pública de esa temporada en Next.js mostró el mismo marcador.
+- La prueba con Stripe, las pruebas en teléfonos físicos e iOS y la distribución siguen pendientes.
+
+### M9 · Privacidad, baja de cuenta y preparación de distribución
+
+**Baja y accesos.** Probé la baja desde `/cuenta/eliminar` en Chrome y desde Cuenta en el emulador Android 15. La app regresó al acceso y una segunda sesión recibió `401`. En PostgreSQL aislado se verificaron contraseña incorrecta, revocación de renovación, bloqueo del único dueño, traspaso a un administrador y conservación de los cobros. La revalidación reciente de Google requiere una cuenta de ese proveedor en el entorno de pruebas.
+
+**Recuperación.** La suite de API verificó el apagado por organización para `admin`, `league` y el inicio de cobros, así como la reactivación y la consulta de cobros ya iniciados. La configuración incluye `coach` para el apagado del portal de entrenadores. ESLint, TypeScript, el análisis y las pruebas de Flutter y la validación OpenAPI pasaron.
+
+**Artefactos.** Los AAB de QA se compilaron con Android API 36 y certificado local. `bundletool` validó el AAB y generó APK de prueba con el mismo certificado. En un emulador Android 15 limpio se instaló `0.1.0+1`, se actualizó a `0.1.0+2` y ambas versiones abrieron el inicio de sesión. El manifiesto de producción declara Internet, deshabilita HTTP sin cifrar y excluye las preferencias de sesión del respaldo y transferencia. Se verificó la alineación de 16 KB del paquete y de las librerías de 64 bits. La Mac tiene Command Line Tools. Sigue pendiente compilar iOS con Xcode completo.
+
+**Antes de publicar.** Configurar el dominio HTTPS, el correo de soporte y las cuentas de tiendas, confirmar sus identificadores y la retención de datos, revisar las fichas de privacidad y validar instalación y actualización en un iPhone y un Android físicos. El [procedimiento de distribución](DISTRIBUCION.md) incluye la configuración y los comandos. La prueba con Stripe sigue pospuesta.
+
+### M9 · HTTPS temporal y evaluación de Supabase
+
+La compilación de producción de Next.js pasó con las migraciones aplicadas a una base PostgreSQL local aislada. El túnel HTTPS sirvió datos sintéticos. Verifiqué el inicio de sesión móvil y web, la cookie `Secure`, la agenda, Privacidad, Soporte, la página de baja y el bloqueo del inicio de Checkout.
+
+En Android 15 pasaron los recorridos de agenda y confirmación de convocatoria, baja de cuenta y revocación de otra sesión usando la URL HTTPS. Instalé el APK ARM64 firmado con la clave de QA en el emulador, inicié sesión y abrí el portal familiar. El APK quedó en `.local/` y la URL dura mientras el proceso del túnel esté activo.
+
+Para un HTTPS permanente falta una base de QA separada. El proyecto Vercel actual conserva el dominio de producción y Supabase no tiene una rama de QA. El [procedimiento de distribución](DISTRIBUCION.md#https-temporal-y-preparación-de-una-base-de-qa) incluye la evaluación de costo y el esquema de conexión.

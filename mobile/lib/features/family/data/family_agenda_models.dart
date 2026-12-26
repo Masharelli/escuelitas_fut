@@ -151,6 +151,7 @@ class FamilyAgendaEvent {
     this.requiredUniform,
     this.status = EventStatus.scheduled,
     this.scoreLabel,
+    this.canCapture = false,
   });
 
   final String id;
@@ -167,6 +168,7 @@ class FamilyAgendaEvent {
   final String? requiredUniform;
   final EventStatus status;
   final String? scoreLabel;
+  final bool canCapture;
 
   FamilyAgendaEvent withChildren(List<EventChildCallup> next) {
     return FamilyAgendaEvent(
@@ -184,6 +186,7 @@ class FamilyAgendaEvent {
       requiredUniform: requiredUniform,
       status: status,
       scoreLabel: scoreLabel,
+      canCapture: canCapture,
     );
   }
 
@@ -245,6 +248,7 @@ class FamilyAgendaEvent {
       mapUrl: json['mapUrl'] as String?,
       requiredUniform: json['requiredUniform'] as String?,
       status: EventStatus.parse(json['status'] as String?),
+      canCapture: json['canCapture'] == true,
       scoreLabel: switch (json['score']) {
         {'ours': final int ours, 'opponent': final int opponent} =>
           '$ours - $opponent',

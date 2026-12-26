@@ -47,6 +47,12 @@ class FakeAuthRepository implements AuthRepository {
   @override
   Future<void> requestPasswordReset(String email) async {}
 
+  @override
+  Future<void> deleteAccount(String password) async {}
+
+  @override
+  Uri? webPage(String path) => null;
+
   /// Error que devuelve el servidor (o la red) al consultar la cuenta.
   ApiException? accountError;
 
@@ -270,6 +276,37 @@ class FakePortalRepository implements FamilyPortalRepository {
   }
 }
 
+class _CallupPortalRepository extends FakePortalRepository {
+  @override
+  Future<FamilyHome> fetchHome(String schoolId) async =>
+      FamilyHome.fromJson(<String, dynamic>{
+        'children': <Json>[_alex],
+        'nextCharge': null,
+        'pendingCallup': <String, dynamic>{
+          'callupId': 'conv-alex-1',
+          'childName': 'Alex',
+          'teamName': 'Sub-10 Águilas',
+          'opponentName': 'Club Sol',
+          'startsAtLocal': '2027-01-09T18:00:00',
+        },
+        'upcoming': <Json>[
+          for (final (id, title, at) in <(String, String, String)>[
+            ('partido', 'vs. Club Sol', '2027-01-09T18:00:00'),
+            ('otro', 'Entrenamiento', '2027-01-11T16:30:00'),
+          ])
+            <String, dynamic>{
+              'id': id,
+              'kindLabel': 'Evento',
+              'title': title,
+              'startsAtLocal': at,
+              'location': 'Cancha 2',
+              'teamName': null,
+              'childNames': <String>['Alex'],
+            },
+        ],
+      });
+}
+
 AccountProfile _twoSchoolFamilyProfile() {
   return AccountProfile.fromJson(<String, dynamic>{
     'userId': 'tutor-1',
@@ -409,7 +446,10 @@ void main() {
         find.byKey(const Key('login-password-field')),
         'correcta',
       );
-      await tester.tap(find.byKey(const Key('login-submit-button')));
+      final submit = find.byKey(const Key('login-submit-button'));
+      await tester.ensureVisible(submit);
+      await tester.pumpAndSettle();
+      await tester.tap(submit);
       await tester.pumpAndSettle();
 
       // Aterriza en Inicio y abre la agenda con hora civil 18:00.
@@ -476,6 +516,8 @@ void main() {
       expect(find.text('Sin convocatoria'), findsOneWidget);
 
       // Cerrar sesión limpia la vista y vuelve a login sin datos previos.
+      await tester.tap(find.byKey(const Key('account-button')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('logout-button')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('confirm-logout-button')));
@@ -514,7 +556,7 @@ void main() {
       await tester.pump();
 
       // Cambiar a Escuela B antes de que termine la respuesta lenta de Escuela A.
-      await tester.tap(find.byKey(const Key('school-switcher-button')));
+      await tester.tap(find.byKey(const Key('context-switcher-button')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
       await tester.tap(find.byKey(const Key('school-option-escuela-b')));
@@ -807,6 +849,47 @@ void main() {
       expect(find.text('7 – 27 ene 2027'), findsOneWidget);
       expect(find.text('Cancelado'), findsOneWidget);
       expect(find.byKey(const Key('rsvp-yes-conv-1')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Inicio destaca la convocatoria sin repetirla y la hoja de filtros acota la agenda',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1170, 2532);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      final session = SessionController(
+        authRepository: FakeAuthRepository(
+          canRestore: true,
+          profile: _twoSchoolFamilyProfile(),
+        ),
+      );
+      await session.bootstrap();
+      await tester.pumpWidget(
+        EscuelitasFutApp(
+          sessionController: session,
+          familyAgendaRepository:
+              ControlledAgendaRepository()
+                ..immediatePages['escuela-a'] = _schoolAPage(),
+          familyPortalRepository: _CallupPortalRepository(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('vs. Club Sol'), findsOneWidget);
+      expect(find.text('Entrenamiento'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('home-answer-callup-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('more-filters-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('filter-location-Campo Norte')));
+      await tester.pumpAndSettle();
+      expect(find.text('Ver 1 evento'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('apply-filters-button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Visita a Norte'), findsOneWidget);
+      expect(find.text('vs. Club Sol'), findsNothing);
+      expect(find.bySemanticsLabel('Más filtros, 1 activos'), findsOneWidget);
     },
   );
 

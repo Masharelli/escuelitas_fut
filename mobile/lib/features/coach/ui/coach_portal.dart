@@ -31,7 +31,6 @@ class CoachHome extends StatelessWidget {
               PortalHeader(
                 session: session,
                 onOpenNotices: () => context.push('/coach/avisos'),
-                onOpenInvitation: () => context.push('/invitacion'),
               ),
               Expanded(
                 child: CoachLoad<List<Json>>(
@@ -52,7 +51,7 @@ class CoachHome extends StatelessWidget {
                                 icon: Icons.sports_soccer,
                                 title: 'Aún no tienes equipos asignados',
                                 description:
-                                    'Pídele a la escuela que te asigne un equipo o abre tu invitación desde el encabezado.',
+                                    'Pídele a la escuela que te asigne un equipo o abre tu invitación desde Mi cuenta.',
                               ),
                             for (final team in teams)
                               Padding(
@@ -246,6 +245,7 @@ class CoachEventsScreen extends StatefulWidget {
     required this.schoolId,
     required this.teamId,
     required this.kind,
+    this.liveCaptureEnabled = false,
   });
 
   final SessionController session;
@@ -253,6 +253,7 @@ class CoachEventsScreen extends StatefulWidget {
   final String schoolId;
   final String teamId;
   final CoachEventKind kind;
+  final bool liveCaptureEnabled;
 
   @override
   State<CoachEventsScreen> createState() => _CoachEventsScreenState();
@@ -403,6 +404,15 @@ class _CoachEventsScreenState extends State<CoachEventsScreen> {
                 onPressed: () => _action(context, event, 'callups', reload),
                 child: const Text('Convocatoria'),
               ),
+              if (match && widget.liveCaptureEnabled)
+                TextButton(
+                  onPressed: () async {
+                    final id = Uri.encodeComponent(event['id'] as String);
+                    await context.push('/coach/en-vivo/$id');
+                    if (mounted) await reload();
+                  },
+                  child: const Text('Captura en vivo'),
+                ),
               TextButton(
                 onPressed: () => _editor(context, reload, event: event),
                 child: const Text('Editar'),

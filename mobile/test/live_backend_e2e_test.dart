@@ -128,7 +128,7 @@ void main() {
 
         // Seleccionar Academia Águilas QA si no está activa
         if (session.activeSchoolId != schoolAId) {
-          await tester.tap(find.byKey(const Key('school-switcher-button')));
+          await tester.tap(find.byKey(const Key('context-switcher-button')));
           await tester.pumpAndSettle();
           await tester.tap(find.byKey(Key('school-option-$schoolAId')));
           await _pumpUntilSettledWithRealIo(tester);
@@ -257,7 +257,7 @@ void main() {
         );
 
         // 7. Cambiar a Escuela B y a Todas las escuelas en Flutter + probar renovación real
-        await tester.tap(find.byKey(const Key('school-switcher-button')));
+        await tester.tap(find.byKey(const Key('context-switcher-button')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(Key('school-option-$schoolBId')));
         await _pumpUntilSettledWithRealIo(tester);
@@ -324,6 +324,8 @@ void main() {
         );
 
         // 9. Cerrar sesión en Flutter
+        await tester.tap(find.byKey(const Key('account-button')));
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('logout-button')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('confirm-logout-button')));
@@ -354,6 +356,7 @@ void main() {
         await _waitFor(tester, find.text('Estadísticas'));
         expect(session.activeSchoolId, schoolAId);
         expect(find.text('Estadísticas'), findsOneWidget);
+        await open(find.byKey(const Key('account-button')));
         await open(find.byKey(const Key('logout-button')));
         await open(find.byKey(const Key('confirm-logout-button')));
 

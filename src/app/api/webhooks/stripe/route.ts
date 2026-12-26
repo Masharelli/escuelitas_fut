@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { schools } from "@/db/schema";
 import { getStripe } from "@/lib/stripe";
+import { expireFamilyChargeReference, recordFamilyAutopaySetup } from "@/lib/family-payments";
 import { recordStripeChargePayment } from "@/lib/billing";
 import { recordRegistrationPayment } from "@/lib/league-billing";
 
@@ -45,6 +46,10 @@ export async function POST(req: Request) {
     case "checkout.session.completed":
     case "checkout.session.async_payment_succeeded": {
       const session = event.data.object as Stripe.Checkout.Session;
+      if (event.account && session.mode === "setup") {
+        await recordFamilyAutopaySetup(event.account, session);
+        break;
+      }
       if (event.account) await recordRegistrationPayment(session, event.account);
       const chargeId = session.metadata?.chargeId;
       if (event.account && chargeId && session.payment_status === "paid" && session.amount_total !== null
@@ -53,6 +58,13 @@ export async function POST(req: Request) {
           chargeId, stripeAccountId: event.account, amount: session.amount_total, currency: session.currency,
           checkoutId: session.id, paymentIntentId: session.payment_intent,
         });
+      }
+      break;
+    }
+    case "checkout.session.expired": {
+      const session = event.data.object as Stripe.Checkout.Session;
+      if (event.account && session.metadata?.chargeId) {
+        await expireFamilyChargeReference(session.metadata.chargeId, session.id, event.account);
       }
       break;
     }

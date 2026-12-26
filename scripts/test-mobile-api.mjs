@@ -1633,8 +1633,453 @@ try {
       assert.deepEqual(profile.schools.find((s) => s.id === schoolId).portals, ["family", "admin"]);
     }
 
+    // M6 y M7. Las rutas, las operaciones web y el webhook usan la misma base.
+    {
+      const api = "http://localhost/api/mobile/v1";
+      const schoolId = schoolA.id;
+      const { APP_URL, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET } = process.env;
+      const token = async (user) => {
+        const current = await tx.query.users.findFirst({ where: eq(schema.users.id, user.id) });
+        return (await issueMobileSession(user.id, current.sessionVersion)).accessToken;
+      };
+      const [owner, admin, guardian, other, outsider, coach] = await Promise.all(
+        [ownerUser, dualUser, tutor, bareParentUser, alienTutor, unlinkedUser].map(token),
+      );
+      await tx.insert(schema.guardianships).values({ userId: bareParentUser.id, studentId: sibling1.id }).onConflictDoNothing();
+      const invoke = async (route, method, path, accessToken, params = {}, body) => {
+        const headers = { authorization: `Bearer ${accessToken}` };
+        const request = body === undefined ? new Request(api + path, { method, headers })
+          : jsonReq(api + path, method, body, headers);
+        const handler = (await import(`@/app/api/mobile/v1/${route}/route`))[method];
+        const response = await handler(request, { params: Promise.resolve(params) });
+        assertNoStore(response);
+        const json = await response.json();
+        assert.ok(response.status < 500, `${method} ${path} devolvió ${response.status} (${json.code})`);
+        return [response.status, json];
+      };
+
+      const [charge] = await tx.insert(schema.charges).values({
+        schoolId, studentId: sibling1.id, description: "Pago sintético de torneo M6", kind: "event", amountCents: 12345,
+      }).returning();
+      const stripeAccount = `acct_qa_${uid()}`;
+      await tx.update(schema.schools).set({
+        stripeAccountId: stripeAccount, stripeChargesEnabled: true,
+      }).where(eq(schema.schools.id, schoolId));
+      const checkout = (session, body = { schoolId }) => invoke(
+        "family/charges/[chargeId]/checkout", "POST", `/family/charges/${charge.id}/checkout`,
+        session, { chargeId: charge.id }, body,
+      );
+      const chargeStatus = (session, id = schoolId) => invoke(
+        "family/charges/[chargeId]/status", "GET", `/family/charges/${charge.id}/status?schoolId=${id}`,
+        session, { chargeId: charge.id },
+      );
+      const setup = (method, session, body = method === "GET" ? undefined : { schoolId, ...method === "POST" && { consent: true } }) =>
+        invoke("family/children/[studentId]/autopay", method,
+          `/family/children/${sibling1.id}/autopay${method === "GET" ? `?schoolId=${schoolId}` : ""}`,
+          session, { studentId: sibling1.id }, body);
+      assert.equal((await checkout(outsider))[0], 404);
+      assert.equal((await chargeStatus(guardian, schoolB.id))[0], 404);
+      assert.equal((await checkout(guardian, { schoolId, amount: 1, returnUrl: "https://example.com" }))[0], 422);
+      assert.equal((await setup("POST", guardian, { schoolId, consent: false }))[0], 422);
+
+      try {
+        process.env.APP_URL = "https://checkout.escuelitas.test";
+        process.env.STRIPE_SECRET_KEY = "synthetic-test-key";
+        process.env.STRIPE_WEBHOOK_SECRET = "synthetic-test-webhook";
+        const { getStripe } = await import("@/lib/stripe");
+        const stripe = getStripe();
+        const { POST: webhook } = await import("@/app/api/webhooks/stripe/route");
+        const sessions = new Map();
+        const intents = new Map();
+        let payCount = 0;
+        let customerCount = 0;
+        let lastSetup;
+        function checkAccount(account) {
+          assert.equal(account?.stripeAccount, stripeAccount);
+        }
+        stripe.checkout.sessions.create = async (params, account) => {
+          checkAccount(account);
+          assert.equal(params.success_url, "https://checkout.escuelitas.test/mobile/pagos/retorno");
+          assert.equal(params.cancel_url, params.success_url);
+          const id = `cs_qa_${sessions.size + 1}`;
+          const session = {
+            id, mode: params.mode, status: "open", url: `https://checkout.stripe.com/c/pay/${id}`,
+            metadata: params.metadata, customer: params.customer,
+          };
+          if (params.mode === "payment") {
+            payCount++;
+            assert.equal(params.line_items[0].price_data.unit_amount, 12345);
+            assert.equal(params.line_items[0].price_data.currency, "mxn");
+            session.payment_status = "unpaid";
+          } else {
+            session.setup_intent = `seti_qa_${id}`;
+            intents.set(session.setup_intent, {
+              status: "succeeded", customer: params.customer, metadata: params.setup_intent_data.metadata,
+              payment_method: `pm_qa_${id}`,
+            });
+            lastSetup = session;
+          }
+          sessions.set(id, session);
+          return session;
+        };
+        stripe.checkout.sessions.retrieve = async (id, _params, account) => {
+          checkAccount(account);
+          assert.ok(sessions.has(id));
+          return sessions.get(id);
+        };
+        stripe.customers.create = async (_params, account) => {
+          checkAccount(account);
+          return { id: `cus_qa_${++customerCount}` };
+        };
+        stripe.setupIntents.retrieve = async (id, _params, account) => {
+          checkAccount(account);
+          assert.ok(intents.has(id));
+          return intents.get(id);
+        };
+        const deliver = async (type, object, valid = true) => {
+          const payload = JSON.stringify({ id: "evt_qa", type, account: stripeAccount, data: { object } });
+          const signature = stripe.webhooks.generateTestHeaderString({
+            payload, secret: valid ? process.env.STRIPE_WEBHOOK_SECRET : "invalid-signature-key",
+          });
+          return (await webhook(new Request("http://localhost/api/webhooks/stripe", {
+            method: "POST", body: payload, headers: { "stripe-signature": signature },
+          }))).status;
+        };
+        const opened = await checkout(guardian);
+        assert.equal(opened[0], 200);
+        assert.deepEqual(await checkout(other), opened);
+        assert.equal(payCount, 1);
+        const first = [...sessions.values()][0];
+        first.status = "expired";
+        assert.equal(await deliver("checkout.session.expired", first), 200);
+        const reopened = await checkout(guardian);
+        assert.equal(reopened[0], 200);
+        assert.equal(payCount, 2);
+        assert.notEqual(reopened[1].url, opened[1].url);
+        const paid = [...sessions.values()].at(-1);
+        Object.assign(paid, { status: "complete", payment_status: "unpaid", amount_total: 12345,
+          currency: "mxn", payment_intent: `pi_qa_${uid()}` });
+        assert.deepEqual((await chargeStatus(guardian))[1], { id: charge.id, status: "pending", awaitingConfirmation: true });
+        paid.payment_status = "paid";
+        assert.equal(await deliver("checkout.session.completed", paid, false), 400);
+        assert.equal(await deliver("checkout.session.completed", { ...paid, amount_total: 1 }), 200);
+        assert.equal((await tx.query.charges.findFirst({ where: eq(schema.charges.id, charge.id) })).status, "pending");
+        assert.equal(await deliver("checkout.session.completed", paid), 200);
+        assert.equal(await deliver("checkout.session.async_payment_succeeded", paid), 200);
+        assert.equal((await chargeStatus(guardian))[1].status, "paid");
+        assert.equal((await checkout(guardian))[0], 409);
+        const receipts = await tx.query.notifications.findMany({ where: (n, ops) => ops.and(
+          ops.eq(n.title, "Pago recibido"), ops.eq(n.userId, tutor.id), ops.ilike(n.body, "%torneo M6%"),
+        ) });
+        assert.equal(receipts.length, 1);
+
+        const firstSetup = await setup("POST", guardian);
+        assert.equal(firstSetup[0], 200);
+        assert.deepEqual(await setup("POST", guardian), firstSetup);
+        const initial = lastSetup;
+        assert.equal((await setup("POST", other))[0], 409);
+        assert.equal((await setup("DELETE", other))[0], 409);
+        assert.equal((await setup("GET", other))[1].canManage, false);
+        initial.status = "complete";
+        assert.equal(await deliver("checkout.session.completed", { ...initial,
+          metadata: { ...initial.metadata, userId: bareParentUser.id } }), 200);
+        assert.equal((await tx.query.autopay.findFirst({ where: eq(schema.autopay.studentId, sibling1.id) })).status, "pending");
+        assert.equal(await deliver("checkout.session.completed", initial), 200);
+        assert.equal((await setup("GET", guardian))[1].status, "active");
+        assert.equal((await setup("DELETE", guardian))[1].status, "off");
+        assert.equal(await deliver("checkout.session.completed", initial), 200);
+        assert.equal((await setup("GET", guardian))[1].status, "off");
+        assert.equal((await setup("POST", other))[0], 200);
+        assert.notEqual(lastSetup.customer, initial.customer);
+        lastSetup.status = "complete";
+        assert.equal((await setup("GET", other))[1].status, "active");
+        assert.equal((await setup("GET", guardian))[1].canManage, false);
+      } finally {
+        for (const [key, value] of Object.entries({ APP_URL, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET })) {
+          if (value === undefined) delete process.env[key];
+          else process.env[key] = value;
+        }
+      }
+
+      const base = `/schools/${schoolId}/admin`;
+      const view = (section, session = owner, query = "", school = schoolId) => invoke(
+        "schools/[schoolId]/admin/sections/[section]", "GET",
+        `/schools/${school}/admin/sections/${section}${query}`, session, { schoolId: school, section },
+      );
+      const action = (action, values, session = owner) => invoke(
+        "schools/[schoolId]/admin/actions/[action]", "POST", `${base}/actions/${action}`,
+        session, { schoolId, action }, { values },
+      );
+      const exportCsv = (session, query = "") => invoke(
+        "schools/[schoolId]/admin/finance/export", "GET", `${base}/finance/export${query}`, session, { schoolId },
+      );
+
+      assert.equal((await view("inicio", guardian))[0], 403);
+      assert.equal((await view("inicio", coach))[0], 403);
+      assert.equal((await view("inicio", owner, "", leagueL.id))[0], 403);
+      assert.equal((await view("alumno", owner, `?id=${childB.id}`))[0], 404);
+      const [, home] = await view("inicio", admin);
+      assert.ok(home.rows.some((row) => row.destination === "pagos"));
+      assert.ok(!home.rows.some((row) => row.destination === "finanzas"));
+      assert.equal((await view("finanzas", admin))[0], 403);
+      assert.equal((await exportCsv(admin))[0], 403);
+      assert.equal((await action("createPlan", { name: "Plan ajeno", kind: "monthly", amount: "800" }, admin))[0], 403);
+
+      assert.equal((await action("createCategory", { name: "Categoría M7", birthYear: "2016" }, admin))[0], 200);
+      const category = (await view("equipos"))[1].rows.find((r) => r.title === "Categoría M7");
+      assert.ok(category);
+      assert.equal((await action("createTeam", { name: "Equipo M7", categoryId: category.id }, admin))[0], 200);
+      const team = (await view("equipos"))[1].rows.find((r) => r.title === "Equipo M7");
+      assert.equal((await action("createStudent", { firstName: "Alumno", lastName: "Nuevo M7", teamId: team.id }, admin))[0], 200);
+      const [, pupils] = await view("alumnos", admin, "?q=Nuevo%20M7");
+      assert.equal(pupils.rows.length, 1);
+      const pupil = pupils.rows[0].id;
+
+      const { billingDate } = await import("@/lib/billing-rules");
+      const period = billingDate().slice(0, 7);
+      assert.equal((await action("createExpense", { category: "renta_campo", amount: "20", description: "Gasto M7", spentOn: billingDate() }, admin))[0], 200);
+      assert.equal((await action("createOneOffCharge", { kind: "product", name: "Cargo sintético M7", amount: "250", target: "student", studentId: pupil }))[0], 200);
+      const [, payments] = await view("pagos", admin, "?q=Cargo%20sint%C3%A9tico%20M7");
+      const bill = payments.rows[0].id;
+      assert.equal((await action("markChargePaid", { id: bill }, admin))[0], 200);
+      assert.equal((await view("pagos", admin, "?status=paid&q=Cargo%20sint%C3%A9tico%20M7"))[1].rows.length, 1);
+      const [, finances] = await view("finanzas", owner, `?period=${period}`);
+      const { financeSummary } = await import("@/lib/finance");
+      const { tenantDb } = await import("@/lib/tenant-db");
+      const tdb = tenantDb(schoolId);
+      const expected = financeSummary(await tdb.charges.findMany(), await tdb.expenses.findMany(), period);
+      assert.equal(finances.rows.find(r => r.id === "ingresos").amountCents, expected.incomeCents);
+      assert.equal(finances.rows.find(r => r.id === "egresos").amountCents, expected.expensesCents);
+      assert.equal(finances.rows.find(r => r.id === "utilidad").amountCents, expected.profitCents);
+      const [, report] = await exportCsv(owner, "?q=Cargo%20sint%C3%A9tico%20M7");
+      assert.match(report.csv, /Cargo sintético M7.*250\.00/);
+      assert.doesNotMatch(report.csv, /Pago sintético de torneo/);
+      assert.equal((await action("undoManualPayment", { id: bill }, admin))[0], 200);
+      assert.equal((await view("pagos", admin, "?status=pending&q=Cargo%20sint%C3%A9tico%20M7"))[1].rows.length, 1);
+      assert.equal((await action("cancelCharge", { id: bill }, admin))[0], 403);
+      assert.equal((await action("cancelCharge", { id: bill }))[0], 200);
+      assert.equal((await action("markChargePending", { id: bill }))[0], 200);
+
+      assert.equal((await action("createPlan", { name: "Mensual M7", kind: "monthly", amount: "800" }))[0], 200);
+      assert.equal((await action("setPaymentSchedule", { generationDay: "1", dueDay: "15" }))[0], 200);
+      assert.equal((await action("createDiscount", { name: "Beca M7", kind: "percent", value: "25" }))[0], 200);
+      const [, scholarships] = await view("becas");
+      const discountId = scholarships.rows.find((r) => r.title.includes("Beca M7")).id;
+      assert.equal((await action("assignDiscount", { discountId, studentIds: [pupil] }))[0], 200);
+      assert.equal((await action("setScholarshipPaymentDay", { studentId: pupil, scholarshipPaymentDay: "20" }))[0], 200);
+      const month = new Date(`${period}-01T12:00:00Z`);
+      month.setUTCMonth(month.getUTCMonth() + 1);
+      const nextPeriod = month.toISOString().slice(0, 7);
+      assert.equal((await action("generateCharges", { period: nextPeriod }))[0], 200);
+      const monthly = await tx.query.charges.findFirst({ where: (r, o) =>
+        o.and(o.eq(r.studentId, pupil), o.eq(r.periodMonth, nextPeriod), o.eq(r.kind, "monthly")),
+      });
+      assert.equal(monthly.amountCents, 60000);
+      assert.equal(monthly.dueDate, `${nextPeriod}-20`);
+      const priorYear = Number(period.slice(0, 4)) - 1;
+      const enrolledOn = `${priorYear}-01-01`;
+      assert.equal((await action("updateStudent", { id: pupil, firstName: "Alumno", lastName: "Nuevo M7",
+        enrolledOn, teamId: team.id }, admin))[0], 200);
+      assert.equal((await action("createPlan", { name: "Inscripción anual M7", kind: "enrollment",
+        amount: "350", annualRenewal: "on" }))[0], 200);
+      const { generateAnnualRenewals } = await import("@/lib/recurring-billing");
+      const renewalDate = `${priorYear + 2}-01-01`;
+      assert.ok(await generateAnnualRenewals(schoolId, renewalDate) >= 1);
+      assert.equal(await generateAnnualRenewals(schoolId, renewalDate), 0);
+      const anniversary = await tx.query.charges.findFirst({ where: (r, o) =>
+        o.and(o.eq(r.schoolId, schoolId), o.eq(r.studentId, pupil), o.eq(r.renewalYear, priorYear + 2)),
+      });
+      assert.equal(anniversary.amountCents, 35000);
+      assert.equal(anniversary.dueDate, renewalDate);
+
+      const [, audit] = await view("historial");
+      assert.ok(audit.rows.some((r) => r.title.includes("Registrar pago")));
+      assert.equal((await view("historial", admin))[0], 403);
+
+      for (const [status, expires, label, enabled] of [
+        ["not_started", null, "Pendiente de activación", false],
+        ["trialing", new Date(Date.now() + 86400000), "Periodo de prueba", true],
+        ["active", null, "Activa", true],
+        ["trialing", new Date(Date.now() - 86400000), "Inactiva", false],
+        [null, null, "Organización existente", true],
+      ]) {
+        await tx.update(schema.schools).set({ institutionSubscriptionStatus: status, trialExpiresAt: expires }).where(eq(schema.schools.id, schoolId));
+        assert.equal((await view("suscripcion"))[1].rows[0].title, label);
+        assert.equal((await view("finanzas"))[0], enabled ? 200 : 403);
+        assert.equal((await exportCsv(owner))[0], enabled ? 200 : 403);
+      }
+
+      const tourney = (await tx.insert(schema.tournaments).values({ schoolId, name: "Torneo sintético I" }).returning())[0];
+      const [game] = await tx.insert(schema.matches).values({ schoolId, teamId: teamA1.id, tournamentId: tourney.id,
+        opponentName: "Rival sintético I", kickoffAt: new Date(), scorekeeperUserId: tutor.id }).returning();
+      const live = (method, session, body, eventId) => invoke(
+        `matches/[matchId]/events${eventId ? "/[eventId]" : ""}`, method,
+        `/matches/${game.id}/events${eventId ? `/${eventId}` : ""}`, session, { matchId: game.id, eventId }, body,
+      );
+      assert.equal((await live("GET", outsider))[0], 404);
+      assert.equal((await live("GET", coach))[0], 200);
+      const goal = { type: "goal", studentId: sibling1.id, minute: 11, eventId: uid() };
+      assert.equal((await live("POST", guardian, { ...goal, studentId: alienStudent.id }))[0], 422);
+      assert.equal((await live("POST", guardian, goal))[1].ownScore, 1);
+      assert.equal((await live("POST", guardian, goal))[1].events.length, 1);
+      assert.equal((await live("DELETE", guardian, undefined, goal.eventId))[1].ownScore, 0);
+      assert.equal((await action("designateScorekeeper", { matchId: game.id, scorekeeperUserId: bareParentUser.id }, admin))[0], 200);
+      assert.equal((await live("POST", guardian, { type: "goal" }))[0], 404);
+      assert.equal((await live("POST", other, { ...goal, eventId: uid() }))[1].ownScore, 1);
+      const [, final] = await live("POST", admin, { type: "full_time", eventId: uid() });
+      assert.equal(final.finished, true);
+      const [, replay] = await live("POST", owner, { type: "full_time", eventId: uid() });
+      assert.equal(replay.events.filter((event) => event.type === "full_time").length, 1);
+      assert.equal((await live("POST", admin, { type: "goal" }))[0], 409);
+      const finalNotices = await tx.query.notifications.findMany({ where: (n, o) =>
+        o.and(o.eq(n.title, "Final del partido"), o.eq(n.userId, tutor.id)),
+      });
+      assert.equal(finalNotices.length, 1);
+      const result = await tx.query.matches.findFirst({ where: eq(schema.matches.id, game.id), with: { playerStats: true } });
+      assert.equal(result.status, "played");
+      assert.equal(result.ourScore, 1);
+      assert.equal(result.playerStats[0].goals, 1);
+      const standings = await tx.query.tournamentStandings.findMany({ where: eq(schema.tournamentStandings.tournamentId, tourney.id) });
+      assert.equal(standings.length, 1);
+      assert.equal(standings[0].won, 1);
+
+      const leagueId = leagueL.id;
+      const leagueBase = `/schools/${leagueId}/league`;
+      await tx.insert(schema.memberships).values({ userId: dualUser.id, schoolId: leagueId, role: "admin" });
+      const leagueView = (section, id, session = owner, school = leagueId) => invoke(
+        "schools/[schoolId]/league/sections/[section]", "GET",
+        `/schools/${school}/league/sections/${section}${id ? `?id=${id}` : ""}`,
+        session, { schoolId: school, section },
+      );
+      const leagueAction = (action, values, session = owner) => invoke(
+        "schools/[schoolId]/league/actions/[action]", "POST", `${leagueBase}/actions/${action}`,
+        session, { schoolId: leagueId, action }, { values },
+      );
+      assert.equal((await leagueView("inicio", undefined, outsider))[0], 403);
+      assert.equal((await leagueView("inicio", undefined, owner, schoolId))[0], 403);
+      assert.equal((await leagueView("alumnos"))[0], 404);
+      assert.equal((await action("createLeagueTeam", { name: "Liga en academia" }))[0], 404);
+      assert.equal((await leagueAction("createStudent", { firstName: "Alumno en liga" }))[0], 404);
+      for (const name of ["Norte", "Sur", "Sin inscribir"]) {
+        assert.equal((await leagueAction("createLeagueTeam", { name }, admin))[0], 200);
+      }
+      const [, leagueTeams] = await leagueView("equipos-liga");
+      const ids = Object.fromEntries(leagueTeams.rows.map((row) => [row.title, row.id]));
+      assert.equal((await leagueAction("deleteLeagueTeam", { id: ids.Norte }, admin))[0], 403);
+      assert.equal((await leagueAction("addRosterPlayer", { teamId: ids.Norte, name: "Jugador Norte", number: "00" }))[0], 200);
+      assert.equal((await leagueAction("addRosterPlayer", { teamId: ids["Sin inscribir"], name: "Jugador externo" }))[0], 200);
+      const [, north] = await leagueView("equipo-liga", ids.Norte);
+      const [, external] = await leagueView("equipo-liga", ids["Sin inscribir"]);
+      const playerId = north.rows[0].id;
+      assert.match(north.rows[0].subtitle, /00/);
+      const { getPublicSeasonData } = await import("@/lib/league-public");
+
+      for (const [sport, score, stats, field, standing] of [
+        ["futbol", ["1", "1"], { goals: "1" }, "goals", "1 pts"],
+        ["basquetbol", ["72", "60"], { points: "29", rebounds: "5" }, "points", "100 % de victorias"],
+      ]) {
+        await tx.update(schema.schools).set({ sport }).where(eq(schema.schools.id, leagueId));
+        assert.equal((await leagueAction("createSeason", { name: `Temporada ${sport}`, status: "active" }))[0], 200);
+        const [, seasonList] = await leagueView("temporadas");
+        const seasonId = seasonList.rows.find((row) => row.title === `Temporada ${sport}`).id;
+        for (const teamId of [ids.Norte, ids.Sur, ids.Norte]) {
+          assert.equal((await leagueAction("registerTeam", { teamId, seasonId }, admin))[0], 200);
+        }
+        for (let attempt = 0; attempt < 2; attempt++) {
+          assert.equal((await leagueAction("generateSchedule", { seasonId }, admin))[0], 200);
+        }
+        const [seasonStatus, leagueSeason] = await leagueView("temporada", seasonId);
+        assert.equal(seasonStatus, 200, JSON.stringify(leagueSeason));
+        const games = leagueSeason.rows.filter((row) => row.destination === "partido-liga");
+        assert.equal(games.length, 1);
+        const matchId = games[0].id;
+        const [, matchView] = await leagueView("partido-liga", matchId);
+        assert.ok(matchView.forms.saveLeaguePlayerStats.fields.some((definition) => definition.name === field));
+        const result = { matchId, seasonId, homeScore: score[0], awayScore: score[1] };
+        assert.equal((await leagueAction("saveLeagueResult", { ...result, homeScore: "1.5" }))[0], 422);
+        assert.equal((await leagueAction("saveLeagueResult", result, admin))[0], 200);
+        assert.equal((await leagueAction("saveLeaguePlayerStats", { matchId, id: external.rows[0].id, ...stats }))[0], 422);
+        assert.equal((await leagueAction("saveLeaguePlayerStats", { matchId, id: playerId, ...stats }, admin))[0], 200);
+        const [, positions] = await leagueView("posiciones-liga", seasonId);
+        assert.equal(positions.rows[0].subtitle, standing);
+        const publicSeason = await getPublicSeasonData(leagueId, seasonId);
+        assert.equal(publicSeason.matches[0].homeScore, Number(score[0]));
+        assert.equal(publicSeason.stats[0].stats[field], Number(stats[field]));
+
+        assert.equal((await leagueAction("setRegistrationFee", { seasonId, fee: "300" }, admin))[0], 403);
+        assert.equal((await leagueAction("setRegistrationFee", { seasonId, fee: "300" }))[0], 200);
+        assert.equal((await leagueAction("generateRegistration", { seasonId }))[0], 200);
+        assert.equal((await leagueAction("generateRegistration", { seasonId }))[0], 200);
+        const [, fees] = await leagueView("inscripciones-liga", seasonId);
+        assert.equal(fees.rows.length, 2);
+        assert.equal(fees.rows[0].amountCents, 30000);
+        const id = fees.rows[0].id;
+        assert.equal((await leagueAction("markRegistrationPaid", { id, seasonId }, admin))[0], 200);
+        assert.equal((await leagueAction("cancelRegistrationCharge", { id, seasonId }))[0], 200);
+        const charge = await tx.query.leagueCharges.findFirst({ where: eq(schema.leagueCharges.id, id) });
+        assert.equal(charge.status, "paid");
+        assert.equal(await tx.query.charges.findFirst({ where: eq(schema.charges.id, id) }), undefined);
+      }
+
+      const originalModules = process.env.MOBILE_DISABLED_MODULES;
+      try {
+        process.env.MOBILE_DISABLED_MODULES = JSON.stringify({ [leagueId]: ["league"], [schoolId]: ["admin", "family-payments"] });
+        assert.equal((await view("inicio"))[1].code, "MODULE_DISABLED");
+        assert.equal((await leagueView("inicio"))[1].code, "MODULE_DISABLED");
+        assert.equal((await checkout(guardian))[1].code, "MODULE_DISABLED");
+        assert.equal((await chargeStatus(guardian))[0], 200);
+        const [, profile] = await invoke("me", "GET", "/me", owner);
+        assert.equal(profile.schools.some((entry) => entry.id === schoolId || entry.id === leagueId), false);
+        const [, family] = await invoke("family/charges", "GET", `/family/charges?schoolId=${schoolId}`, guardian);
+        assert.equal(family.schools[0].onlinePayments, false);
+      } finally {
+        if (originalModules === undefined) delete process.env.MOBILE_DISABLED_MODULES;
+        else process.env.MOBILE_DISABLED_MODULES = originalModules;
+      }
+      assert.equal((await leagueView("inicio"))[0], 200);
+
+      const [departing] = await tx.insert(schema.users).values({
+        email: `baja-${uid()}@example.invalid`, name: "Cuenta QA", passwordHash,
+      }).returning();
+      const [academy] = await tx.insert(schema.schools).values({ name: "Academia QA de baja", slug: uid() }).returning();
+      const [replacement] = await tx.insert(schema.memberships).values([
+        { schoolId: academy.id, userId: dualUser.id, role: "admin" },
+        { schoolId: academy.id, userId: departing.id, role: "owner" },
+      ]).returning();
+      await tx.insert(schema.guardianships).values({ userId: departing.id, studentId: sibling1.id });
+      const [auditEntry] = await tx.insert(schema.activityLog).values({
+        schoolId: academy.id, actorId: departing.id, actorName: "Cuenta QA", actorRole: "owner",
+        action: "Operación histórica", details: {},
+      }).returning();
+      const mobile = await issueMobileSession(departing.id, departing.sessionVersion);
+      const otherDevice = await issueMobileSession(departing.id, departing.sessionVersion);
+      const removeAccount = (accessToken, values) => invoke(
+        "me/deletion-requests", "POST", "/me/deletion-requests", accessToken, {}, values,
+      );
+      const removalInput = { password: secretPassword, confirm: true };
+      assert.equal((await removeAccount("invalid-token", removalInput))[0], 401);
+      assert.equal((await removeAccount(mobile.accessToken, { ...removalInput, userId: tutor.id }))[0], 422);
+      assert.equal((await removeAccount(mobile.accessToken, { ...removalInput, password: "incorrecta" }))[1].code, "VERIFY_ACCOUNT");
+      assert.equal((await removeAccount(mobile.accessToken, removalInput))[1].code, "OWNERSHIP_REQUIRED");
+      const { verifyAccountChange, transferVerifiedOwnership } = await import("@/lib/account-management");
+      const verified = await verifyAccountChange(departing.id, secretPassword);
+      await assert.rejects(transferVerifiedOwnership(verified, leagueId, replacement.id), { code: "TRANSFER_UNAVAILABLE" });
+      await transferVerifiedOwnership(verified, academy.id, replacement.id);
+      assert.equal((await tx.query.memberships.findFirst({ where: eq(schema.memberships.id, replacement.id) })).role, "owner");
+      assert.deepEqual(await removeAccount(mobile.accessToken, removalInput), [200, { deleted: true }]);
+      assert.equal((await invoke("me", "GET", "/me", otherDevice.accessToken))[0], 401);
+      const refresh = await import("@/app/api/mobile/v1/auth/refresh/route");
+      const invalidRefresh = await refresh.POST(jsonReq(`${api}/auth/refresh`, "POST", { refreshToken: otherDevice.refreshToken }));
+      assert.equal(invalidRefresh.status, 401);
+      assert.equal(await tx.query.users.findFirst({ where: eq(schema.users.id, departing.id) }), undefined);
+      assert.equal(await tx.query.guardianships.findFirst({ where: eq(schema.guardianships.userId, departing.id) }), undefined);
+      const retained = await tx.query.activityLog.findFirst({ where: eq(schema.activityLog.id, auditEntry.id) });
+      assert.equal(retained.actorName, null);
+      assert.equal((await tx.query.charges.findFirst({ where: eq(schema.charges.id, charge.id) })).status, "paid");
+    }
+
     console.log(
-      "API móvil v1 (M1 a M4): RLS, sesiones rotatorias, detección de reúso, límites 429, /me, agenda con cursor firmado y convocatorias de hermanos, portal familiar, invitaciones, registro y recuperación, acceso de entrenadores, equipos, asistencia versionada, avisos, convocatorias y marcador verificados en PostgreSQL local con rollback."
+      "API móvil v1 (M1 a M9): sesiones, familia, entrenadores, Stripe simulado, administración, ligas, baja de cuenta y apagado de módulos verificados en PostgreSQL local con rollback."
     );
     throw rollbackSignal;
   });

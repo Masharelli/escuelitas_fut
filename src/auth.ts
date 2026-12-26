@@ -35,8 +35,21 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         // Si hubo un reinicio durante esa verificación, no emitas una sesión nueva.
         const suppliedVersion = "sessionVersion" in args.user ? args.user.sessionVersion : undefined;
         token.sessionVersion = suppliedVersion ?? currentUser.sessionVersion;
+        token.accountVerification = args.account?.provider === "google"
+          ? { provider: "google", authenticatedAt: Date.now() }
+          : undefined;
       }
       return (token.sessionVersion ?? 0) === currentUser.sessionVersion ? token : null;
+    },
+    session(args) {
+      const session = authConfig.callbacks.session(args);
+      const verification = args.token.accountVerification;
+      if (verification && typeof verification === "object" &&
+        "provider" in verification && verification.provider === "google" &&
+        "authenticatedAt" in verification && typeof verification.authenticatedAt === "number") {
+        session.accountVerification = { provider: "google", authenticatedAt: verification.authenticatedAt };
+      }
+      return session;
     },
   },
   providers: [

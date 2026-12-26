@@ -223,6 +223,16 @@ class MobileApiClient {
     return _decodeObject(response);
   }
 
+  Future<Map<String, dynamic>> deleteJson(
+    String path, {
+    required Map<String, dynamic> body,
+  }) => _sendWriteJson(
+    method: 'DELETE',
+    path: path,
+    body: body,
+    authenticated: true,
+  );
+
   Future<Map<String, dynamic>> postJson(
     String path, {
     required Map<String, dynamic> body,
@@ -366,6 +376,10 @@ class MobileApiClient {
         case 'POST':
           return await _http
               .post(uri, headers: headers, body: encoded)
+              .timeout(const Duration(seconds: 15));
+        case 'DELETE':
+          return await _http
+              .delete(uri, headers: headers, body: encoded)
               .timeout(const Duration(seconds: 15));
         case 'PATCH':
           return await _http

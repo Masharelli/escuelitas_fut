@@ -138,6 +138,18 @@ class SessionController extends ChangeNotifier {
   Future<void> requestPasswordReset(String email) =>
       _authRepository.requestPasswordReset(email);
 
+  Uri? webPage(String path) => _authRepository.webPage(path);
+
+  Future<void> deleteAccount(String password) async {
+    await _authRepository.deleteAccount(password);
+    try {
+      await _authRepository.clearLocalSession();
+    } finally {
+      discardInvitation();
+      _resetToUnauthenticated(banner: 'Tu cuenta se eliminó.');
+    }
+  }
+
   void clearBanner() {
     if (_statusBanner == null) return;
     _statusBanner = null;

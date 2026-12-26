@@ -103,65 +103,6 @@ export async function confirmCheckoutForUser(
 }
 
 /**
- * Confirma el alta de pago automático al volver del Checkout (modo "setup"):
- * obtiene la tarjeta guardada, la deja como predeterminada del cliente y activa
- * el autopago del alumno. Verifica que el alumno sea hijo del usuario.
- */
-export async function confirmAutopaySetup(
-  userId: string,
-  studentId: string,
-  sessionId: string
-): Promise<boolean> {
-  const link = await db.query.guardianships.findFirst({
-    where: and(
-      eq(guardianships.userId, userId),
-      eq(guardianships.studentId, studentId)
-    ),
-  });
-  if (!link) return false;
-
-  const row = await db.query.autopay.findFirst({
-    where: eq(autopay.studentId, studentId),
-  });
-  if (!row) return false;
-
-  const school = await db.query.schools.findFirst({
-    where: eq(schools.id, row.schoolId),
-  });
-  if (!school?.stripeAccountId) return false;
-  const acct = { stripeAccount: school.stripeAccountId };
-  const stripe = getStripe();
-
-  const session = await stripe.checkout.sessions.retrieve(
-    sessionId,
-    undefined,
-    acct
-  );
-  const setupIntentId =
-    typeof session.setup_intent === "string" ? session.setup_intent : null;
-  if (!setupIntentId) return false;
-
-  const setup = await stripe.setupIntents.retrieve(setupIntentId, undefined, acct);
-  const pm =
-    typeof setup.payment_method === "string" ? setup.payment_method : null;
-  if (!pm) return false;
-
-  // Deja la tarjeta como predeterminada del cliente (para cobros off-session).
-  await stripe.customers.update(
-    row.stripeCustomerId,
-    { invoice_settings: { default_payment_method: pm } },
-    acct
-  );
-
-  await db
-    .update(autopay)
-    .set({ stripePaymentMethodId: pm, status: "active" })
-    .where(eq(autopay.id, row.id));
-
-  return true;
-}
-
-/**
  * Intenta el autopago de cuotas pendientes del mes a partir de su vencimiento.
  * Las cuotas sin vencimiento se intentan desde el día de generación.
  */
@@ -216,7 +157,8 @@ export async function chargeAutopayForPeriod(
       const setup = await tx.query.autopay.findFirst({
         where: and(eq(autopay.studentId, charge.studentId), eq(autopay.schoolId, schoolId), eq(autopay.status, "active")),
       });
-      if (!setup?.stripePaymentMethodId) return false;
+      if (!setup?.stripePaymentMethodId ||
+          (setup.stripeAccountId && setup.stripeAccountId !== acct.stripeAccount)) return false;
 
       let pi;
       try {
